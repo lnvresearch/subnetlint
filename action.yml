@@ -1,0 +1,38 @@
+name: subnetlint
+description: Lint a Bittensor subnet's public metagraph (read-only) and fail the job on serious findings.
+inputs:
+  netuid:
+    description: Subnet id to scan
+    required: true
+  network:
+    description: finney, test, or a node URL
+    default: finney
+  fail-on:
+    description: Fail if a finding of this severity or worse exists (info, low, medium, high)
+    default: high
+  python-version:
+    description: Python version
+    default: "3.11"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install subnetlint
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+    - name: Scan
+      shell: bash
+      run: |
+        subnetlint scan --netuid "${{ inputs.netuid }}" --network "${{ inputs.network }}" \
+          --format html -o subnetlint-report.html --save subnetlint-snapshot.json.gz || true
+        subnetlint scan --snapshot subnetlint-snapshot.json.gz --format json -o subnetlint-report.json
+        subnetlint scan --snapshot subnetlint-snapshot.json.gz --fail-on "${{ inputs.fail-on }}"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: subnetlint-report
+        path: |
+          subnetlint-report.html
+          subnetlint-report.json

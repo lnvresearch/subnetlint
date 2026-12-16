@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import shutil
+import textwrap
+
+import numpy as np
+
+from .. import __version__
+from ..findings import sev_rank
+from ..metrics.stats import share
+
+COL = {"high": "\033[1;31m", "medium": "\033[33m", "low": "\033[36m", "info": "\033[2m"}
+RST, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
+
+
+def validator_rows(m, limit=12):
+    v = m.validators()
+    ss, ds = share(m.stake[v]), share(m.dividends[v])
+    rows = []
+    for k in np.argsort(-m.stake[v])[:limit]:
+        u = int(v[k])
+        rows.append({"uid": u, "hotkey": m.hotkeys[u], "stake_share": float(ss[k]), "vtrust": float(m.validator_trust[u]),
+                     "dividend_share": float(ds[k]), "age": int(m.block - m.last_update[u]),
+                     "nnz": int((m.weights[u] > 0).sum())})
+    return rows
+
+
+def miner_rows(m, limit=5):
+    mi = m.miners()
+    return [{"uid": int(mi[k]), "hotkey": m.hotkeys[mi[k]], "incentive": float(m.incentive[mi[k]])}
+            for k in np.argsort(-m.incentive[mi])[:limit]]
+
+
+def _t(rows, cols):
+    w = [max(len(c[0]), *(len(c[1](r)) for r in rows)) if rows else len(c[0]) for c in cols]
+    head = "  ".join(c[0].ljust(w[i]) for i, c in enumerate(cols))
+    body = ["  ".join(c[1](r).ljust(w[i]) for i, c in enumerate(cols)).rstrip() for r in rows]
+    return [head] + body
+
+
+def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0) -> str:
+    width = width or max(60, min(shutil.get_terminal_size((110, 24)).columns, 140))
+    m = rep.metagraph
+    c = (lambda s, k: COL[k] + s + RST) if color else (lambda s, k: s)
+    b = (lambda s: BOLD + s + RST) if color else (lambda s: s)
+    L = []
+    head = "subnetlint %s" % __version__
+    info = "subnet %d (%s)  block %d  %d neurons, %d validators" % (m.netuid, m.network, m.block, m.n, int(m.validator_permit.sum()))
+    if len(head) + 2 + len(info) <= width:
+        L.append(b(head) + "  " + info)
+    else:
+        L += [b(head), info]
+    L.append("health score %s/100  grade %s   high %d  medium %d  low %d  info %d"
+             % (b(str(rep.score)), b(rep.grade), rep.count("high"), rep.count("medium"), rep.count("low"), rep.count("info")))
+    L.append("")
+    L.append(b("FINDINGS") + (" (none)" if not rep.findings else ""))
+    for f in sorted(rep.findings, key=lambda f: (-sev_rank(f.severity), f.code)):
+        parts = textwrap.wrap(f.message, width - 18) or [""]
+        L.append("  %s %s  %s" % (c("[%-6s]" % f.severity.upper(), f.severity), f.code, parts[0]))
+        L += [" " * 18 + x for x in parts[1:]]
+        if f.uids:
+            u = ", ".join(str(x) for x in f.uids[:12]) + (" ..." if len(f.uids) > 12 else "")
+            L.append("             uids: %s" % u)
+        if verbose:
+            from ..findings import RULES
+            L += ["             fix: " + x if i == 0 else "                  " + x
+                  for i, x in enumerate(textwrap.wrap(RULES[f.code].fix, width - 22))]
+    L.append("")
+    L.append(b("VALIDATORS") + " (top by stake)")
+    cols = [("uid", lambda r: str(r["uid"])), ("hotkey", lambda r: r["hotkey"][:10] + ".."),
+            ("stake%", lambda r: "%.1f" % (100 * r["stake_share"])), ("vtrust", lambda r: "%.3f" % r["vtrust"]),
+            ("div%", lambda r: "%.1f" % (100 * r["dividend_share"])), ("idle_blocks", lambda r: str(r["age"])),
+            ("weights", lambda r: str(r["nnz"]))]
+    L += ["  " + x for x in _t(validator_rows(m), cols)]
+    L.append("")
+    L.append(b("TOP MINERS") + " by incentive")
+    L += ["  " + x for x in _t(miner_rows(m), [("uid", lambda r: str(r["uid"])), ("hotkey", lambda r: r["hotkey"][:10] + ".."),
+                                              ("incentive%", lambda r: "%.2f" % (100 * r["incentive"]))])]
+    L.append("")
+    p = m.params
+    L.append(b("PARAMETERS"))
+    L += textwrap.wrap("tempo %d, immunity %d, activity_cutoff %d, rate_limit %d, min_weights %d, commit_reveal %s"
+                       % (p.tempo, p.immunity_period, p.activity_cutoff, p.weights_rate_limit, p.min_allowed_weights,
+                          "on" if p.commit_reveal else "off"), width - 2, initial_indent="  ", subsequent_indent="  ")
+    return "\n".join(L) + "\n"

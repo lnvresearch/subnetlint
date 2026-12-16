@@ -1,0 +1,19 @@
+   0.0  Subnetlint is a read-only metagraph linter and offline simulator for Bittensor subnet developers.
+   6.0  Weight copying, validator cartels, stale validators and dead miners are all visible in the metagraph. Nobody checks them continuously.
+  14.5  It needs no wallet and no keys, and reads public chain state over plain JSON-RPC. Here is a live scan of subnet 1.
+  22.9  Each finding has a stable code and a severity. One validator holds 52% of consensus stake.
+  29.7  Nine validators, holding almost 98% of stake, publish identical weights.
+  35.9  And 53% of all incentive goes to a validator neuron instead of miners.
+  41.2  Validators are listed with their stake share, trust, dividends, and how long ago they last set weights.
+  47.8  The same scan renders as one self-contained HTML report, with a health score and expandable findings.
+  54.5  Each finding says why it matters and what to do, and links to the neurons involved.
+  59.4  A heat map of validator weight similarity makes copied weights visible at a glance.
+  64.5  In CI, --fail-on makes the job exit with status 2 when a finding of that severity appears.
+  70.5  We ran it on all 139 live subnets. The results are in the documentation.
+  76.1  Replay feeds a real subnet's weights and stake through the offline consensus model, and compares the result with the chain.
+  83.0  Across 136 subnets, the model's incentive correlates above 0.99 with the chain on 125.
+  91.0  No chain is needed for testing. The simulator builds a synthetic subnet where one validator copies another one epoch late.
+  98.3  The linter catches the lagged copy by comparing new weights with the other validator's previous weights.
+ 104.1  The same engine ships as a pytest plugin, so subnet developers can test scoring code against cheaters, with no test tokens.
+ 112.0  The full suite covers chain decoding, every rule, the simulator, the command line and recorded live subnets.
+ 119.0  Subnetlint. Open source under the MIT license, with documented rules, a GitHub Action, and a pytest plugin. Built for the Bittensor Global Hackathon, Track 2.

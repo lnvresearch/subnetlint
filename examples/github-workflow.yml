@@ -1,0 +1,29 @@
+# Drop into .github/workflows/ of your subnet repository.
+# Scans your live subnet every 6 hours and fails when a high-severity finding appears
+# (for example a stale validator bloc or identical validator weights).
+name: subnet-health
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install subnetlint
+      - name: Record snapshot and lint it
+        run: |
+          subnetlint snapshot --netuid 1 -o snap.json.gz          # replace 1 with your netuid
+          subnetlint scan --snapshot snap.json.gz --format html -o report.html
+          subnetlint scan --snapshot snap.json.gz --fail-on high
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: subnet-report, path: report.html}
+
+# Or use the bundled composite action:
+#   - uses: ./           # when running inside the subnetlint repository
+#     with: {netuid: "1", fail-on: "high"}

@@ -1,0 +1,149 @@
+# Rule reference
+
+Every finding has a stable code. `subnetlint explain SL302` prints the same text. Thresholds live in `subnetlint.Config` and can be overridden in code.
+
+Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAlpha(hotkey, netuid)`) plus `TaoWeight` times its root-network TAO (`TotalHotkeyAlpha(hotkey, 0)`). The health score is 100 minus 12 per high, 5 per medium and 2 per low finding (floor 0).
+
+## SL101  Validator stake concentration
+
+- **Trigger:** high if one validator holds >50% of validator stake; medium if 2 validators hold >50%; low if 3.
+- **Why it matters:** When one or two validators hold most of the validator stake they alone decide the stake-weighted median that clips every other validator's weights, so consensus is effectively their opinion.
+- **What to do:** Encourage delegation to additional validators, or cap the influence of a single hotkey in your incentive mechanism and document the trust assumption.
+
+## SL102  Miner incentive concentration
+
+- **Trigger:** high if the top miner takes >50% of miner incentive; medium if >25%, or if fewer than 5 of >20 miners earn.
+- **Why it matters:** A handful of miners receiving nearly all incentive means the subnet is not a competitive market: newcomers cannot earn and the quality signal is thin.
+- **What to do:** Review scoring: look for winner-take-all curves, saturated scores, or validators that all rank the same few miners first.
+
+## SL103  Dividend concentration
+
+- **Trigger:** medium if one validator receives >70% of dividends (3+ validators).
+- **Why it matters:** Most validator emission flows to one validator, which usually means the rest are clipped or stale.
+- **What to do:** Check the other validators' versions and weight cadence (see SL201, SL204).
+
+## SL104  Incentive routed to validator neurons
+
+- **Trigger:** low if >=10% of total incentive lands on validator-permit uids; medium if >=50%.
+- **Why it matters:** Incentive that lands on permitted validator uids never reaches miners. Often this is deliberate (the owner neuron receiving burned incentive when miners score nothing), but a large share means the subnet is mostly not paying the people it is meant to reward.
+- **What to do:** Confirm the uid is the owner/burn neuron; if not, check which validators weight it and why.
+
+## SL201  Stale validators
+
+- **Trigger:** validators with stake whose last weight-set is older than `activity_cutoff`. high if all stale or >=25% of validator stake; medium >=1%; else low.
+- **Why it matters:** A validator that has not set weights within the activity cutoff stops earning and stops counting, yet its stake may still be visible in stake-based statistics.
+- **What to do:** Alert validator teams; check the validator process, wallet, and the weights rate limit.
+
+## SL202  Slow weight-setting cadence
+
+- **Trigger:** not stale, but last weight-set older than 3 x tempo. medium if >=20% of stake.
+- **Why it matters:** Validators updating far less often than once per few tempos react slowly to miner changes and lose bonds to faster validators.
+- **What to do:** Make sure the validator loop sets weights at least once per tempo.
+
+## SL203  Validator permit without weights
+
+- **Trigger:** permit + stake + no weights. medium if >=5% of stake.
+- **Why it matters:** A permitted validator with stake but no weights set contributes nothing to consensus.
+- **What to do:** Verify the validator team is running the validator and that weight-setting is not failing silently.
+
+## SL204  Low validator trust
+
+- **Trigger:** validator trust < 0.5 with >=2% stake, not stale.
+- **Why it matters:** Validators whose weights are mostly clipped by consensus earn reduced dividends and indicate disagreement about how to score miners.
+- **What to do:** Compare the validator's scoring code with the majority; look for version drift or non-determinism.
+
+## SL205  Weak validator agreement
+
+- **Trigger:** stake-weighted mean validator trust < 0.7 (medium if < 0.5).
+- **Why it matters:** The stake-weighted mean validator trust is low: validators disagree about miner quality.
+- **What to do:** Make scoring deterministic and publish a reference validator; add unit tests with synthetic miners.
+
+## SL206  Degenerate weight vectors
+
+- **Trigger:** all weight on one uid, or near-uniform weights (max/min < 1.05) across >=90% of miners.
+- **Why it matters:** Uniform weights across every miner, or all weight on a single uid, carry little information and usually indicate a validator that is not really evaluating miners.
+- **What to do:** Inspect the validator's scoring step; fall back to the previous scores rather than uniform weights.
+
+## SL301  Near-identical validator weights
+
+- **Trigger:** clusters of validators with pairwise cosine similarity >= 0.98 over their weight vectors (vectors with fewer than 3 non-zero entries are ignored). high if the cluster is identical (>=0.999) and holds >=1/3 of stake; medium if identical or >=20% of stake; else low.
+- **Why it matters:** Distinct validators publishing (almost) the same weight vector is the signature of weight copying or of several hotkeys run by one entity; either way independent scoring is reduced.
+- **What to do:** Enable commit-reveal, add per-validator randomised probes, and compare who runs the cluster's hotkeys.
+
+## SL302  Lagged weight copying
+
+- **Trigger:** needs `--previous`. Validator j's new weights are closer (cosine >= 0.97 and at least 0.02 better) to validator i's old weights than to its own old weights, and i itself changed. high if j earns >=10% of dividends.
+- **Why it matters:** A validator's new weights match another validator's previous weights better than its own: it appears to follow the other validator with a delay (classic weight copying).
+- **What to do:** Enable commit-reveal; use hidden or time-varying evaluation tasks so copied weights are stale.
+
+## SL401  Dead miners
+
+- **Trigger:** miners past immunity with zero incentive: low if >=25%, medium if >=50%.
+- **Why it matters:** Registered miners past their immunity period that earn zero incentive occupy slots and burn registration fees without contributing.
+- **What to do:** Check whether the scoring floor is too harsh, or whether the miner template is broken for newcomers.
+
+## SL402  High registration churn
+
+- **Trigger:** share of neurons still inside the immunity period: low >=30%, medium >=50%.
+- **Why it matters:** A large fraction of neurons is still inside its immunity period: slots are recycled quickly, so miners rarely have time to be evaluated.
+- **What to do:** Review immunity period and registration cost against tempo.
+
+## SL403  Inactive neurons earning incentive
+
+- **Trigger:** miners flagged inactive that still earn incentive.
+- **Why it matters:** Neurons flagged inactive but still receiving incentive point to stale weights propagating.
+- **What to do:** Re-check validator cadence and the activity cutoff.
+
+## SL404  Shared miner endpoints
+
+- **Trigger:** 3 or more miner hotkeys advertising the same IP (addresses are masked in reports). medium if they hold >=25% of incentive.
+- **Why it matters:** Several miner hotkeys advertising the same IP address are likely one entity (or a proxy) running multiple slots, which can skew incentive.
+- **What to do:** If the subnet assumes independent miners, add per-IP limits or diversity scoring.
+
+## SL405  Earning miners without a served endpoint
+
+- **Trigger:** info only.
+- **Why it matters:** Miners that earn incentive without ever posting an axon endpoint may be using a non-axon protocol, or validators may be scoring something other than served requests.
+- **What to do:** Informational: confirm this matches the subnet design.
+
+## SL501  Commit-reveal disabled
+
+- **Trigger:** low; medium when SL301/SL302 are also present.
+- **Why it matters:** Without commit-reveal, validator weights are public the moment they land on chain and can be copied by freeloaders.
+- **What to do:** Enable commit-reveal via the subnet hyperparameters (owner action).
+
+## SL502  Activity cutoff shorter than tempo
+
+- **Trigger:** activity_cutoff < tempo.
+- **Why it matters:** If the activity cutoff is below one tempo every validator is flagged inactive between epochs.
+- **What to do:** Raise activity_cutoff to several tempos.
+
+## SL503  Weights rate limit above tempo
+
+- **Trigger:** weights_rate_limit > tempo.
+- **Why it matters:** Validators cannot set weights every tempo, so scores lag behind by design.
+- **What to do:** Lower weights_rate_limit to at most one tempo.
+
+## SL504  Immunity period shorter than two tempos
+
+- **Trigger:** immunity_period < 2 x tempo.
+- **Why it matters:** New miners can be deregistered before a full epoch has scored them.
+- **What to do:** Raise immunity_period.
+
+## SL505  min_allowed_weights exceeds miner count
+
+- **Trigger:** min_allowed_weights larger than the miner count.
+- **Why it matters:** Validators cannot satisfy the minimum number of weights, so weight-setting fails.
+- **What to do:** Lower min_allowed_weights below the number of miner slots.
+
+## SL601  Validator earning far below its stake share
+
+- **Trigger:** validator with >=3% of stake earning <25% of its fair dividend share.
+- **Why it matters:** A validator earning a small fraction of what its stake would suggest is being clipped or is setting weights that do not match the market.
+- **What to do:** See SL204; the validator team should compare against the consensus vector.
+
+## SL701  Unusable subnet data
+
+- **Trigger:** no permitted validator has set weights.
+- **Why it matters:** No permitted validators, or no weights anywhere, so none of the weight checks can run.
+- **What to do:** Confirm the netuid and network.

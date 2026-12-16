@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import numpy as np
+
+from ..findings import Finding
+from .stats import gini, nakamoto, top_share
+
+
+def check(m, cfg):
+    f, met = [], {}
+    v = m.validators()
+    vs = m.stake[v]
+    if vs.sum() > 0:
+        t1, nk = top_share(vs, 1), nakamoto(vs, 0.5)
+        met.update(validator_stake_gini=gini(vs), validator_stake_top1=t1, validator_stake_nakamoto=nk)
+        if t1 > 0.5 or nk == 1:
+            sev = "high"
+        elif nk == 2:
+            sev = "medium"
+        elif nk == 3:
+            sev = "low"
+        else:
+            sev = None
+        if sev:
+            order = v[np.argsort(-vs)][:nk]
+            f.append(Finding("SL101", sev,
+                             "%d validator(s) hold more than half of validator stake (top validator: %.0f%%)."
+                             % (nk, 100 * t1), [int(u) for u in order],
+                             {"top1_share": round(t1, 4), "nakamoto": nk}))
+    tot = m.incentive.sum()
+    vshare = float(m.incentive[v].sum() / tot) if tot > 0 else 0.0
+    met["incentive_to_validators"] = vshare
+    if vshare >= 0.1:
+        top = v[np.argsort(-m.incentive[v])][:3]
+        f.append(Finding("SL104", "medium" if vshare >= 0.5 else "low",
+                         "%.0f%% of all incentive goes to validator-permit neurons (largest: uid %d with %.0f%%), not to miners."
+                         % (100 * vshare, int(top[0]), 100 * m.incentive[top[0]] / tot), [int(u) for u in top if m.incentive[u] > 0],
+                         {"share": round(vshare, 4)}))
+    mi = m.miners()
+    inc = m.incentive[mi]
+    if inc.sum() > 0:
+        t1, nk, g = top_share(inc, 1), nakamoto(inc, 0.5), gini(inc)
+        earners = int((inc > 0).sum())
+        met.update(miner_incentive_gini=g, miner_incentive_top1=t1, miner_incentive_nakamoto=nk,
+                   miners_earning=earners, miners_total=int(len(mi)))
+        sev = "high" if t1 > 0.5 else "medium" if (t1 > 0.25 or (earners < 5 and len(mi) > 20)) else None
+        if sev:
+            top = mi[np.argsort(-inc)][:max(nk, 1)]
+            f.append(Finding("SL102", sev,
+                             "Top miner takes %.0f%% of miner incentive; %d of %d miners earn anything (gini %.2f)."
+                             % (100 * t1, earners, len(mi), g), [int(u) for u in top],
+                             {"top1_share": round(t1, 4), "earners": earners, "gini": round(g, 3)}))
+    d = m.dividends[v]
+    if d.sum() > 0:
+        t1 = top_share(d, 1)
+        met["dividend_top1"] = t1
+        if t1 > 0.7 and len(v) > 2:
+            u = int(v[int(np.argmax(d))])
+            f.append(Finding("SL103", "medium",
+                             "Validator uid %d receives %.0f%% of all dividends." % (u, 100 * t1), [u],
+                             {"top1_share": round(t1, 4)}))
+    return f, met
