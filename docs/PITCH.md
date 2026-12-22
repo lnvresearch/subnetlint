@@ -19,6 +19,8 @@ design offline; they find problems after miners complain.
 * `subnetlint sim` and the pytest plugin give developers a synthetic subnet generator and an offline Yuma-style consensus
   model for deterministic tests.
 * A GitHub Action fails a pipeline when a subnet's health regresses.
+* `subnetlint archive` stores snapshots permanently on Arweave, so a finding can be re-checked by anyone after ordinary
+  nodes have discarded the state. Four full surveys (570 snapshots) are already published and verify with one command.
 
 ## Who uses it
 
@@ -36,6 +38,8 @@ design offline; they find problems after miners complain.
 * No SDK dependency: a small JSON-RPC client with a single numpy dependency; installs anywhere Python 3.9 runs.
 * Snapshots and synthetic scenarios make every check reproducible and testable.
 * Findings carry the *why* and the *fix*, not only a number.
+* Claims stay checkable: the archive exposed a mistake in our own first survey, and the correction is published the same
+  way (see [CHANGELOG.md](../CHANGELOG.md)).
 
 ## Interoperability and extensibility
 

@@ -39,6 +39,8 @@ continuously, and nobody can unit-test an incentive mechanism without spending t
 * **`sim`** and the **pytest plugin**: a synthetic-subnet generator and an offline Yuma-style consensus model, so you
   can test scoring code and incentive design in plain pytest with no chain at all.
 * **CI**: a GitHub Action and workflow example that fail a job when a subnet turns unhealthy.
+* **`archive`**: store snapshots permanently on Arweave with a manifest, so anyone can re-check a finding later, when
+  ordinary nodes have already discarded that state. 570 snapshots from December 2026 are published this way.
 
 ## Install
 
@@ -145,7 +147,7 @@ A complete sample is in [examples/test_my_incentive_mechanism.py](examples/test_
 report; the repository root also contains a composite `action.yml`:
 
 ```yaml
-- uses: ./            # or point at a checkout of https://gitlab.com/lnvresearch/subnetlint
+- uses: lnvresearch/subnetlint@main     # GitHub mirror of https://gitlab.com/lnvresearch/subnetlint
   with: {netuid: "64", fail-on: "high"}
 ```
 
