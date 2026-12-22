@@ -42,7 +42,7 @@ above 81, which says more about the current network than about the tool.
   validator-permit neuron at the snapshot block (typically the owner neuron receiving burned incentive); 97 subnets have
   90% or more of their mature miners at exactly zero incentive. SL104 and SL401 make that visible in one line.
 * **Identical validator weights are common.** 75 subnets contain a cluster of validators with pairwise cosine similarity
-  of at least 0.98, and on 61 of them the cluster is exactly identical and holds at least a third of stake. On subnets
+  of at least 0.98, and on 61 of them the cluster is identical or nearly so (cosine 0.999 or higher) and holds at least a third of stake. On subnets
   54, 56, 66, 67, 75, 82, 96 and 97 the cluster holds essentially all validator stake: either one scoring pipeline feeds
   many hotkeys, or validators follow each other. Distinguishing the two needs two snapshots (below).
 * **Whole validator sets gone stale.** On subnets 37 and 57 every permitted validator with stake had stopped setting

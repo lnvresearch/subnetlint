@@ -108,8 +108,9 @@ through `subnetlint.Config`.
 Surveying all 139 subnets on the main network (2026-12-16, read-only), see [docs/FINDINGS.md](docs/FINDINGS.md):
 
 * a single validator holds more than half of effective consensus stake on **107** subnets;
-* **75** subnets contain clusters of validators publishing (near-)identical weights, **61** of them exactly identical and
-  holding at least a third of stake;
+* **75** subnets contain clusters of validators publishing (near-)identical weights, **61** of them with a match of
+  0.999 or higher and at least a third of stake;
+* commit-reveal is switched off on **39** subnets (0.1.0 wrongly said 96, see [CHANGELOG.md](CHANGELOG.md));
 * on **59** subnets at least 90% of incentive sits on a validator neuron rather than on miners;
 * on subnets **37** and **57** every validator with stake had stopped setting weights;
 * on subnet **32**, seven IP addresses serve 250 miner slots that hold 64% of incentive;
