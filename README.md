@@ -82,7 +82,7 @@ Exit codes: `0` ok, `2` finding at/above `--fail-on`, `3` network/RPC error.
 
 ```bash
 subnetlint archive build snaps/ -o out/                      # lint + manifest.json (deterministic)
-subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install "subnetlint[arweave]"
+subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install -e ".[arweave]"
 subnetlint archive verify <manifest-tx-id> --check-chain     # anyone can run this, no key
 ```
 

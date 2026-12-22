@@ -1,7 +1,7 @@
 """ANS-104 data items (Arweave bundles), signature type 1 (RSA-PSS SHA-256, 4096-bit).
 
 Everything except signing and signature checking uses only the standard library.
-Signing needs the optional extra ``pip install "subnetlint[arweave]"`` (the ``cryptography`` package).
+Signing needs the ``cryptography`` package (the optional extra ``arweave``).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _crypto():
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding, rsa
     except ImportError:
-        raise MissingCrypto('signing needs the optional "cryptography" package: pip install "subnetlint[arweave]"')
+        raise MissingCrypto('signing needs the optional "cryptography" package: pip install cryptography')
     return hashes, padding, rsa
 
 

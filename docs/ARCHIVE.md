@@ -17,7 +17,7 @@ so anyone can download the same bytes, re-run the linter and get the same findin
 ## Workflow
 
 ```bash
-pip install "subnetlint[arweave]"                 # only needed for keygen and push
+pip install -e ".[arweave]"                 # only needed for keygen and push
 subnetlint archive keygen arweave-key.json        # prints the address; file is mode 600, never overwritten
 subnetlint archive build snaps/ -o out/           # lints, copies the snapshots, writes out/manifest.json
 subnetlint archive push out/ --key arweave-key.json --dry-run
