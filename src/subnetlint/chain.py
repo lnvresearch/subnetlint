@@ -26,6 +26,13 @@ ENDPOINTS = {
     "archive": "https://archive.chain.opentensor.ai:443",
 }
 U16 = 65535.0
+# What the runtime uses when a subnet has never set a parameter (little-endian, from the runtime metadata at block 9779062).
+# An absent storage key means "default", not zero.
+DEFAULTS = {
+    "Tempo": "6801", "ImmunityPeriod": "0010", "ActivityCutoff": "8813", "MinAllowedWeights": "0004",
+    "MaxWeightsLimit": "ffff", "WeightsSetRateLimit": "6400000000000000", "CommitRevealWeightsEnabled": "01",
+    "MaxAllowedUids": "0001",
+}
 RAO = 1e9
 PALLET = "SubtensorModule"
 
@@ -147,6 +154,13 @@ def dec_pairs(b: Optional[bytes]) -> Tuple[np.ndarray, np.ndarray]:
 
 def dec_int(b: Optional[bytes], width: int) -> int:
     return int.from_bytes(b[:width], "little") if b else 0
+
+
+def dec_param(item: str, b: Optional[bytes], width: int) -> int:
+    """Decode a hyperparameter, falling back to the runtime default if the subnet never set it."""
+    if b is None and item in DEFAULTS:
+        b = bytes.fromhex(DEFAULTS[item])
+    return dec_int(b, width)
 
 
 def dec_axon(b: Optional[bytes]) -> Optional[str]:
@@ -296,7 +310,7 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
         if vals.sum() > 0:
             W[i, uids] = vals / vals.sum()
 
-    p = lambda item, w: dec_int(raw0[item], w)  # noqa: E731
+    p = lambda item, w: dec_param(item, raw0[item], w)  # noqa: E731
 
     params = Params(
         tempo=p("Tempo", 2), immunity_period=p("ImmunityPeriod", 2),
@@ -312,3 +326,11 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
                   axons=axons, alpha_stake=alpha, root_stake=root, tao_weight=tao_weight, params=params, network=c.network, source="chain")
     m.validate()
     return m
+
+
+def params_at(client: Client, netuid: int, block_hash: str) -> Dict[str, Any]:
+    """The parameters whose defaults 0.1.0 misread, as they were at one block. Old blocks need an archive node."""
+    items = [("CommitRevealWeightsEnabled", 1), ("WeightsSetRateLimit", 8), ("MaxWeightsLimit", 2)]
+    raw = client.query([prefix(i) + u16(netuid) for i, _ in items], block_hash)
+    cr, rate, mx = (dec_param(i, b, w) for (i, w), b in zip(items, raw))
+    return {"commit_reveal": bool(cr), "weights_rate_limit": rate, "max_weights_limit": mx}

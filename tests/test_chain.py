@@ -49,3 +49,12 @@ def test_fetch_metagraph_roundtrip_through_fake_node():
     assert (got.validator_permit == m.validator_permit).all()
     assert got.axons == m.axons or sum(a is not None for a in got.axons) > 0
     assert got.params.commit_reveal == m.params.commit_reveal
+
+
+def test_unset_parameters_use_the_runtime_default():
+    from subnetlint.chain import dec_param
+
+    assert dec_param("CommitRevealWeightsEnabled", None, 1) == 1      # never set: on
+    assert dec_param("CommitRevealWeightsEnabled", b"\x00", 1) == 0   # set to off
+    assert dec_param("WeightsSetRateLimit", None, 8) == 100
+    assert dec_param("MaxWeightsLimit", None, 2) == 65535

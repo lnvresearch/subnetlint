@@ -75,6 +75,11 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 - **Trigger:** needs `--previous`. Validator j's new weights are closer (cosine >= 0.97 and at least 0.02 better) to validator i's old weights than to its own old weights, and i itself changed. high if j earns >=10% of dividends.
 - **Why it matters:** A validator's new weights match another validator's previous weights better than its own: it appears to follow the other validator with a delay (classic weight copying).
 - **What to do:** Enable commit-reveal; use hidden or time-varying evaluation tasks so copied weights are stale.
+- **Limits:** Two snapshots are thin evidence. Validators that read one shared scoring source at different times look the
+  same as a copier, and the direction can be wrong: in our December 2026 surveys the rule first pointed at the larger
+  group on subnet 117, and later snapshots showed the smaller validator lagging instead (see
+  [FINDINGS.md](FINDINGS.md)). With commit-reveal on, the last-update block is the commit, not the reveal, so it does
+  not settle the order. Compare a series of snapshots before drawing a conclusion.
 
 ## SL401  Dead miners
 
@@ -109,6 +114,8 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 ## SL501  Commit-reveal disabled
 
 - **Trigger:** low; medium when SL301/SL302 are also present.
+- **Note:** a subnet that never changed this setting has it **on**, which is the runtime default. 0.1.0 reported those
+  subnets as off. Snapshots recorded by 0.1.0 load as `unknown` and do not trigger this rule.
 - **Why it matters:** Without commit-reveal, validator weights are public the moment they land on chain and can be copied by freeloaders.
 - **What to do:** Enable commit-reveal via the subnet hyperparameters (owner action).
 

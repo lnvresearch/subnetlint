@@ -76,6 +76,17 @@ subnetlint replay tests/fixtures/sn1.json.gz                 # how close is the 
 
 Exit codes: `0` ok, `2` finding at/above `--fail-on`, `3` network/RPC error.
 
+## Archive snapshots permanently (Arweave)
+
+```bash
+subnetlint archive build snaps/ -o out/                      # lint + manifest.json (deterministic)
+subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install "subnetlint[arweave]"
+subnetlint archive verify <manifest-tx-id> --check-chain     # anyone can run this, no key
+```
+
+Anyone can later download the same bytes, re-run the linter and compare. This proves the data is unchanged since upload,
+not that it was read honestly from the chain. See [docs/ARCHIVE.md](docs/ARCHIVE.md).
+
 ## What it checks
 
 | Code | Finding | Code | Finding |
@@ -171,6 +182,7 @@ stake through it; see the results table below. It is an approximation, not a rep
 
 * [docs/METRICS.md](docs/METRICS.md): every rule, trigger and remedy
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): data flow, chain storage used, simulator model, extension points
+* [docs/ARCHIVE.md](docs/ARCHIVE.md): permanent snapshot archive on Arweave
 * [docs/PITCH.md](docs/PITCH.md): summary and go-to-market
 * [docs/FINDINGS.md](docs/FINDINGS.md): results from running subnetlint on live subnets
 

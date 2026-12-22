@@ -6,6 +6,11 @@ survey spans under an hour). Snapshots of eight of them are committed under `tes
 regression tests. These are statements about on-chain patterns at one moment, not accusations: every finding lists the
 benign explanations in [METRICS.md](METRICS.md).
 
+> **Correction, 2026-12-22.** The first version of this page said commit-reveal was off on 96 subnets. It was off on
+> **39**. The other 57 had never changed the setting, and the runtime default is on; subnetlint 0.1.0 read the missing
+> value as off. The numbers below use the corrected values. All snapshots are archived on Arweave and can be checked with
+> one command, see [ARCHIVE.md](ARCHIVE.md).
+
 Reproduce: `subnetlint survey --save-dir snaps/` then `subnetlint scan --snapshot snaps/sn1.json.gz`.
 
 ## How common is each finding?
@@ -15,17 +20,17 @@ Reproduce: `subnetlint survey --save-dir snaps/` then `subnetlint scan --snapsho
 | SL101 | 139 | 100% | high (107) | a validator holds a large share of consensus stake |
 | SL401 | 122 | 88% | medium | most mature miners earn zero |
 | SL201 | 101 | 73% | high (37) | validators with stake have not set weights within the activity cutoff |
-| SL501 | 96 | 69% | medium (47) | commit-reveal is off |
 | SL104 | 95 | 68% | medium (82) | 10% or more of incentive lands on validator neurons |
 | SL403 | 90 | 65% | low | inactive neurons still earn incentive |
 | SL301 | 75 | 54% | high (61) | clusters of validators publishing identical weights |
 | SL102 | 54 | 39% | high (44) | miner incentive concentrated in a few miners |
 | SL206 | 48 | 35% | medium | degenerate (uniform or single-target) weights |
 | SL103 | 43 | 31% | medium | one validator receives most dividends |
+| SL501 | 39 | 28% | medium (20) | commit-reveal is off |
 | SL404 | 34 | 24% | medium (7) | many miner slots behind one IP address |
 | SL601 | 34 | 24% | low | validator earns far below its stake share |
 
-Health scores (100 minus 12 per high, 5 per medium, 2 per low finding) range from 30 to 81, median 59: no subnet scored
+Health scores (100 minus 12 per high, 5 per medium, 2 per low finding) range from 30 to 81, median 61: no subnet scored
 above 81, which says more about the current network than about the tool.
 
 ## Highlights
@@ -47,8 +52,8 @@ above 81, which says more about the current network than about the tool.
   incentive (107 slots behind one address); on subnet 83, seven addresses serve 245 slots holding 99.8% of incentive; on
   subnet 5, nine addresses serve 221 slots with 94% of incentive. Multi-slot hosting can be legitimate (hosted inference
   behind a proxy) but it undermines any assumption of independent miners.
-* **Commit-reveal is off on 96 subnets**, which makes weights public the moment they are set; on subnets where SL301 also
-  fires, SL501 is raised to medium.
+* **Commit-reveal is off on 39 subnets**, which makes weights public the moment they are set; on subnets where SL301 also
+  fires, SL501 is raised to medium. Most subnets keep the default, which is on.
 
 ## Lagged weight copying (two snapshots)
 
@@ -61,9 +66,39 @@ and stayed quiet on the other 137:
 * **Subnet 117:** four validators, including those with 64% and 29% of stake, moved onto the previous weight vector of one
   other validator (cosine 0.99, against about 0.00 to their own previous weights) while that validator moved on.
 
-Because the gap was shorter than a tempo these are candidates, not conclusions: validators on a staggered schedule that read
+**Update, 2026-12-22:** the subnet 117 flag most likely named the wrong validators, see the next section. Because the gap was shorter than a tempo these are candidates, not conclusions: validators on a staggered schedule that read
 one shared score source would look the same. A confirmation needs snapshots several tempos apart, which is what a cron job
 running `subnetlint snapshot` gives you.
+
+## Six days later: three more surveys
+
+On 2026-12-22 we surveyed every subnet three more times, about three and a half hours apart (142 subnets, root excluded).
+139 subnets appear in all four surveys. Number of those 139 where each rule fired:
+
+| Rule | 12-16 | 12-22 a | 12-22 b | 12-22 c | in all four | in at least one |
+|---|---:|---:|---:|---:|---:|---:|
+| SL101 | 139 | 139 | 139 | 139 | 139 | 139 |
+| SL401 | 122 | 123 | 122 | 122 | 121 | 123 |
+| SL201 | 101 | 101 | 102 | 101 | 91 | 112 |
+| SL104 | 95 | 100 | 102 | 100 | 89 | 106 |
+| SL403 | 90 | 87 | 86 | 86 | 83 | 94 |
+| SL301 | 75 | 74 | 73 | 75 | 70 | 79 |
+| SL102 | 54 | 51 | 49 | 48 | 43 | 60 |
+| SL206 | 48 | 54 | 52 | 53 | 46 | 55 |
+| SL103 | 43 | 45 | 43 | 43 | 41 | 46 |
+| SL501 | 39 | 41 | 41 | 41 | 39 | 41 |
+| SL601 | 34 | 35 | 34 | 34 | 27 | 42 |
+| SL404 | 34 | 33 | 33 | 34 | 33 | 35 |
+
+Findings are stable, but the severity grade is less so: SL301 was high on 61, 61, 58 and 56 subnets, with only 45 high in
+all four surveys and 72 high at least once.
+
+**Subnet 117 again.** SL302 first said uids 0, 7, 10 and 11 (93% of stake) followed uid 3 (under 1%). In the later surveys
+uid 3 twice showed exactly what that group had shown one survey earlier (no weight differs by more than 0.0001), so uid 3
+is the one lagging. The first flag rested on a resemblance (cosine 0.991), not an exact match. **Subnet 48** shows the same
+one-step lag between uids 17, 57, 115, 129, 136 and 205 (15% of stake) and uids 111, 133, 141 and 216 (65%). **Subnet 107**
+did not repeat. In all three cases commit-reveal is on and a slower reader of one shared scoring source would look the same,
+so none of this shows that anyone copied.
 
 ## How faithful is the offline simulator?
 

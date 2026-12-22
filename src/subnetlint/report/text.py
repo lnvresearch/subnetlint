@@ -81,5 +81,5 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
     L.append(b("PARAMETERS"))
     L += textwrap.wrap("tempo %d, immunity %d, activity_cutoff %d, rate_limit %d, min_weights %d, commit_reveal %s"
                        % (p.tempo, p.immunity_period, p.activity_cutoff, p.weights_rate_limit, p.min_allowed_weights,
-                          "on" if p.commit_reveal else "off"), width - 2, initial_indent="  ", subsequent_indent="  ")
+                          {True: "on", False: "off"}.get(p.commit_reveal, "unknown")), width - 2, initial_indent="  ", subsequent_indent="  ")
     return "\n".join(L) + "\n"

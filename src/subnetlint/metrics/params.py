@@ -5,7 +5,7 @@ from ..findings import Finding
 
 def check(m, cfg, copy_found: bool = False):
     p, f = m.params, []
-    if not p.commit_reveal:
+    if p.commit_reveal is False:   # None means unknown, which is not a finding
         f.append(Finding("SL501", "medium" if copy_found else "low",
                          "Commit-reveal is disabled%s." % (" and copy-like weight patterns were found" if copy_found else ""),
                          [], {}))

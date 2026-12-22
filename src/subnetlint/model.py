@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 
 
 @dataclass
@@ -21,9 +21,26 @@ class Params:
     min_allowed_weights: int = 1
     max_weights_limit: int = 65535
     weights_rate_limit: int = 100
-    commit_reveal: bool = False
+    commit_reveal: Optional[bool] = False      # None: unknown (see upgrade_v1_params)
     max_allowed_uids: int = 256
     burn: float = 0.0
+
+
+def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
+    """Repair parameters of version 1 snapshots read from a chain.
+
+    subnetlint 0.1.0 stored False/0 when a subnet had never set a parameter, but the runtime then uses its own default
+    (commit-reveal on, rate limit 100, max weight 65535). "Never set" and "set to off" cannot be told apart afterwards,
+    so commit_reveal becomes None (unknown). ``archive build --recheck-params`` recovers the true value.
+    """
+    p = dict(p)
+    if not p.get("commit_reveal"):
+        p["commit_reveal"] = None
+    if not p.get("weights_rate_limit"):
+        p["weights_rate_limit"] = 100
+    if not p.get("max_weights_limit"):
+        p["max_weights_limit"] = 65535
+    return p
 
 
 @dataclass
@@ -121,6 +138,9 @@ class Metagraph:
             for j, v in row:
                 w[int(i), int(j)] = v
         f = lambda k: np.asarray(d[k], dtype=float)  # noqa: E731
+        params = d.get("params", {})
+        if d.get("version", 1) == 1 and d.get("source") == "chain":
+            params = upgrade_v1_params(params)
         m = cls(
             netuid=int(d["netuid"]), block=int(d["block"]), hotkeys=list(d["hotkeys"]),
             stake=f("stake"), incentive=f("incentive"), dividends=f("dividends"),
@@ -134,7 +154,7 @@ class Metagraph:
             alpha_stake=f("alpha_stake") if "alpha_stake" in d else None,
             root_stake=f("root_stake") if "root_stake" in d else None,
             tao_weight=float(d.get("tao_weight", 0.0)),
-            params=Params(**d.get("params", {})), network=d.get("network", "unknown"),
+            params=Params(**params), network=d.get("network", "unknown"),
             source=d.get("source", "snapshot"),
         )
         m.validate()

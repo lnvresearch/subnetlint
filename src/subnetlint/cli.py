@@ -7,7 +7,7 @@ import os
 import sys
 from typing import List, Optional
 
-from . import __version__
+from . import __version__, ans104, archive
 from .chain import Client, RpcError, fetch_metagraph
 from .findings import RULES, SEVERITIES
 from .lint import lint
@@ -175,6 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("snapshot")
     s.set_defaults(fn=cmd_replay)
 
+    archive.add_parser(sub)
+
     s = sub.add_parser("explain", help="describe a rule (or 'list')")
     s.add_argument("code")
     s.set_defaults(fn=cmd_explain)
@@ -188,5 +190,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     except RpcError as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 3
+    except archive.ArchiveError as ex:
+        print("error: %s" % ex, file=sys.stderr)
+        return 1
+    except ans104.MissingCrypto as ex:
+        print("error: %s" % ex, file=sys.stderr)
+        return 1
     except BrokenPipeError:
         return 0
