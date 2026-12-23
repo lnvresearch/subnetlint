@@ -93,7 +93,7 @@ class Types:
         if r.take(4) != b"meta" or r.uint(1) != 15:
             raise SystemExit("this node does not offer metadata version 15")
         self.types = dict(self._type(r) for _ in range(r.compact()))
-        self.storage, self.calls = {}, {}
+        self.storage, self.unset, self.calls = {}, {}, {}
         for _ in range(r.compact()):
             self._pallet(r)
         r.uint(1), [r.compact() for _ in range(4)], r.many(lambda: (r.text(), r.compact(), r.compact())), r.compact()     # extrinsics
@@ -130,12 +130,13 @@ class Types:
         pallet = r.text()
 
         def entry():
-            name = r.text()
-            r.uint(1)
+            name, modifier = r.text(), r.uint(1)
             if r.uint(1):
                 r.many(lambda: r.uint(1)), r.compact()
-            self.storage[pallet, name] = r.compact()
-            r.take(r.compact()), r.many(r.text)
+            self.storage[pallet, name], optional = r.compact(), modifier == 0
+            default = r.take(r.compact())
+            self.unset[pallet, name] = None if optional else default         # what the runtime reads where nothing is stored
+            r.many(r.text)
 
         r.maybe(lambda: (r.text(), r.many(entry)))
         r.maybe(r.compact), r.maybe(r.compact)
@@ -216,7 +217,8 @@ class Chain:
         return self._value(item, self.node("state_getStorage", key(item, *parts), self.at))
 
     def _value(self, item, raw):
-        return None if raw is None else self.types.decode(self.types.storage["SubtensorModule", item], Reader(bytes.fromhex(raw[2:])))
+        raw = self.types.unset["SubtensorModule", item] if raw is None else bytes.fromhex(raw[2:])
+        return None if raw is None else self.types.decode(self.types.storage["SubtensorModule", item], Reader(raw))
 
     def rows(self, item, keys):
         got = dict(self.node("state_queryStorageAt", keys, self.at)[0]["changes"])
@@ -266,6 +268,9 @@ def measure(chain, netuid):
            "top_validator": stake[judge].max() / stake[judge].sum() if not null and stake[judge].sum() else None}
     if not null and count == 1:
         out["identical"] = identical(weights, stake, judge)
+        cutoff = max(1, chain.value("ActivityCutoffFactorMilli", nu) * g["tempo"] // 1000)
+        silent = judge & voted & (chain.block - full(chain.value("LastUpdate", nu)) > cutoff)
+        out["silent"] = stake[silent].sum() / stake[judge].sum() if stake[judge].sum() else 0.0
     return out
 
 
@@ -292,6 +297,8 @@ def differences(mine, report):
     pairs = [("top_validator", "validator_stake_top1"), ("withheld", "incentive_withheld"), ("top_miner", "miner_incentive_top1"),
              ("dead", "dead_miner_share"), ("to_miners", "emission_to_miners"), ("burned", "emission_burned"), ("earners", "miners_earning")]
     out = ["%s: %s here, %s in the survey" % (a, mine[a], m.get(b)) for a, b in pairs if abs((mine[a] or 0) - (m.get(b) or 0)) > 0.002]
+    if abs(mine.get("silent", 0.0) - (m.get("stale_stake_share") or 0)) > 0.002 and "silent" in mine:
+        out.append("silent validators: %.3f of stake here, %s in the survey" % (mine["silent"], m.get("stale_stake_share")))
     if mine["null"] != any(f["code"] == "SL105" for f in report["findings"]):
         out.append("Null consensus: %s here" % mine["null"])
     if "identical" in mine and (mine["identical"] >= 1 / 3) != ("SL301" in high):
