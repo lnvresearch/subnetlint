@@ -43,7 +43,8 @@ DEFAULTS = {
     "AlphaValues": "33b366e6", "AlphaSigmoidSteepness": "e803", "LiquidAlphaConsensusMode": "02", "MechanismCountCurrent": "01",
 }
 # Maps keyed by netuid use the Identity hasher unless listed here.
-HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox", "MechanismEmissionSplit": "twox"}
+HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox", "MechanismEmissionSplit": "twox",
+           "SubnetIdentitiesV3": "blake"}
 MECHANISM_STRIDE = 4096     # mechanism k of subnet n is stored under n + k * 4096
 RAO = 1e9
 PALLET = "SubtensorModule"
@@ -193,6 +194,15 @@ def dec_param(item: str, b: Optional[bytes], width: int) -> int:
     if b is None and item in DEFAULTS:
         b = bytes.fromhex(DEFAULTS[item])
     return dec_int(b, width)
+
+
+def dec_name(b: Optional[bytes]) -> str:
+    """The subnet's name, the first field of its identity. Anybody can put anything there, so only printable text is kept."""
+    if not b:
+        return ""
+    n, p = compact(b)
+    text = " ".join(b[p:p + n].decode("utf-8", "replace").split())
+    return "".join(ch for ch in text if ch.isprintable())[:40]
 
 
 def dec_axon(b: Optional[bytes]) -> Optional[str]:
@@ -381,7 +391,7 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
              "WeightsSetRateLimit", "CommitRevealWeightsEnabled", "MaxAllowedUids", "Burn", "SubnetEpochConsensus", "Kappa",
              "Yuma3On", "BondsPenalty", "BondsMovingAverage", "LiquidAlphaOn", "LiquidAlphaConsensusMode", "AlphaValues",
              "AlphaSigmoidSteepness", "MechanismCountCurrent", "MechanismEmissionSplit", "SubnetOwner", "SubnetOwnerHotkey",
-             "LastEpochBlock", "PendingEpochAt"]
+             "LastEpochBlock", "PendingEpochAt", "SubnetIdentitiesV3"]
     shared = ["TaoWeight", "StakeThreshold"]
     raw0 = dict(zip(items + shared, c.query([netuid_key(i, netuid) for i in items] + [prefix(i) for i in shared], at)))
     n = dec_int(raw0["SubnetworkN"], 2)
@@ -513,7 +523,7 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
                   owner_uid=owner_uid, owner_uids=owner_uids, last_epoch=dec_int(raw0["LastEpochBlock"], 8),
                   pending_epoch=dec_int(raw0["PendingEpochAt"], 8) or None,
                   mechanisms=mechs if count > 1 else [], mechanism_split=split.tolist() if count > 1 else [],
-                  params=params, network=c.network, source="chain")
+                  params=params, network=c.network, source="chain", name=dec_name(raw0["SubnetIdentitiesV3"]))
     m.validate()
     return m
 

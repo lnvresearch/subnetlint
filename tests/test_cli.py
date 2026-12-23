@@ -67,6 +67,7 @@ def test_mistakes_are_reported_before_the_chain_is_read(tmp_path, capsys, monkey
     for args, text in ((["scan", "--netuid", "1", "--network", "finny"], "unknown network 'finny'"),
                        (["forecast", "--netuid", "1", "--weights", w], "--uid"),
                        (["forecast", "--netuid", "1", "--mechanism", "1"], "--mechanism"),
+                       (["survey", "--netuids", "1,x"], "separated by commas"),
                        (["scan", "--snapshot", w, "--block", "5"], "--block")):
         assert main(args) == 1
         assert text in capsys.readouterr().err

@@ -44,7 +44,7 @@ class Report:
     def to_dict(self) -> Dict[str, Any]:
         m = self.metagraph
         return {
-            "tool": "subnetlint", "netuid": m.netuid, "network": m.network, "block": m.block,
+            "tool": "subnetlint", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
             "neurons": m.n, "validators": int(m.validator_permit.sum()), "score": self.score,
             "grade": self.grade, "counts": {s: self.count(s) for s in ("high", "medium", "low", "info")},
             "metrics": {k: (round(v, 5) if isinstance(v, float) else v) for k, v in self.metrics.items()},

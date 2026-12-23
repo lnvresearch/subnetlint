@@ -46,7 +46,7 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
     b = (lambda s: BOLD + s + RST) if color else (lambda s: s)
     L = []
     head = "subnetlint %s" % __version__
-    info = "subnet %d (%s)  block %d  %d neurons, %d validators" % (m.netuid, m.network, m.block, m.n, int(m.validator_permit.sum()))
+    info = "subnet %d%s (%s)  block %d  %d neurons, %d validators" % (m.netuid, m.name and " " + m.name, m.network, m.block, m.n, int(m.validator_permit.sum()))
     if len(head) + 2 + len(info) <= width:
         L.append(b(head) + "  " + info)
     else:

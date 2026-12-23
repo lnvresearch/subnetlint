@@ -17,8 +17,9 @@ def _withheld(m, v, tot, met):
         return []
     parts = []
     if burned > 0:
-        parts.append("%.0f%% of miner incentive goes to the subnet owner's hotkeys, where the chain burns or recycles it"
-                     % (100 * burned))
+        daily = float(m.alpha_per_day(earned, m.dividends)[0][own].sum())
+        parts.append("%.0f%% of miner incentive goes to the subnet owner's hotkeys, where the chain burns or recycles it%s"
+                     % (100 * burned, " (about {:,.0f} alpha a day)".format(daily) if daily >= 1 else ""))
     if kept >= 0.005:
         parts.append("%.0f%% goes to other validators" % (100 * kept))
     uids = [u for u in own + others if earned[u] > 0]
@@ -46,8 +47,8 @@ def check(m, cfg):
         if sev:
             order = v[np.argsort(-vs)][:nk]
             f.append(Finding("SL101", sev,
-                             "%d validator(s) hold more than half of validator stake (top validator: %.0f%%)."
-                             % (nk, 100 * t1), [int(u) for u in order],
+                             "%s more than half of validator stake (top validator: %.0f%%)."
+                             % ("1 validator holds" if nk == 1 else "%d validators together hold" % nk, 100 * t1), [int(u) for u in order],
                              {"top1_share": round(t1, 4), "nakamoto": nk}))
     tot = earned.sum()
     if m.owner_uids is not None:

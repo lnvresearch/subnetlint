@@ -4,7 +4,7 @@ from __future__ import annotations
 import gzip
 import json
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -128,6 +128,7 @@ class Metagraph:
     params: Params = field(default_factory=Params)
     network: str = "unknown"
     source: str = "synthetic"
+    name: str = ""                             # what the subnet calls itself on chain
 
     @property
     def n(self) -> int:
@@ -192,6 +193,16 @@ class Metagraph:
     def null_consensus(self) -> bool:
         return self.params.consensus_mode == "null"
 
+    def alpha_per_day(self, incentive: np.ndarray, dividends: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """What these incentive and dividend shares pay in the subnet's own token, at the emission of its last epoch.
+
+        The chain adds both vectors up and pays by share of that sum, so miners and validators normally get half each.
+        A block takes 12 seconds, so a day has 7200. Zero for synthetic subnets, which have no emission.
+        """
+        both = float(incentive.sum() + dividends.sum())
+        rate = 0.0 if self.network == "synthetic" or both <= 0 else float(self.emission.sum()) * 7200 / self.params.tempo / both
+        return incentive * rate, dividends * rate
+
     def age(self) -> np.ndarray:
         """Blocks since registration."""
         return self.block - self.registered_at
@@ -224,6 +235,8 @@ class Metagraph:
             "params": self.params.__dict__,
             "tao_weight": self.tao_weight,
         }
+        if self.name:
+            d["name"] = self.name
         if self.alpha_stake is not None:
             d["alpha_stake"] = self.alpha_stake.tolist()
         if self.root_stake is not None:
@@ -279,7 +292,7 @@ class Metagraph:
             bonds=bonds, owner_uid=d.get("owner_uid"), owner_uids=d.get("owner_uids"), last_epoch=d.get("last_epoch"),
             pending_epoch=d.get("pending_epoch"), mechanisms=mechs, mechanism_split=list(d.get("mechanism_split", [])),
             params=Params(**params), network=d.get("network", "unknown"),
-            source=d.get("source", "snapshot"),
+            source=d.get("source", "snapshot"), name=d.get("name", ""),
         )
         m.validate()
         return m

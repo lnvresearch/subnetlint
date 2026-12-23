@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import functools
+import glob
 import json
 import os
 import sys
@@ -13,13 +15,13 @@ from .findings import RULES, SEVERITIES
 from .forecast import find_uid, forecast, load_weights, parse_setting, render_forecast
 from .lint import lint, load_baseline
 from .model import load_snapshot, save_snapshot
-from .report import render_html, render_text
+from .report import render_html, render_overview, render_text
 from .sim import SCENARIOS, CannotSimulate, replay, replay_live, synthetic, synthetic_series
 
 
 def _emit(text: str, out: Optional[str]) -> None:
     if out and out != "-":
-        with open(out, "w") as fh:
+        with open(out, "w", encoding="utf-8") as fh:
             fh.write(text)
         print("wrote %s" % out, file=sys.stderr)
     else:
@@ -87,27 +89,44 @@ def cmd_list(args) -> int:
 
 
 def cmd_survey(args) -> int:
+    if args.snapshots:
+        if args.netuids or args.block or args.save_dir:
+            raise ValueError("--snapshots reads recorded files; it does not go with --netuids, --block or --save-dir")
+        found = sorted(glob.glob(os.path.join(args.snapshots, "*.json")) + glob.glob(os.path.join(args.snapshots, "*.json.gz")))
+        if not found:
+            raise ValueError("no snapshots (*.json, *.json.gz) in %s" % args.snapshots)
+        return _survey(args, ((os.path.basename(p), functools.partial(load_snapshot, p)) for p in found))
+    names = [x.strip() for x in (args.netuids or "all").split(",")]
+    if names != ["all"] and not all(x.isdigit() for x in names):
+        raise ValueError("--netuids takes numbers separated by commas, or all")
     c = _client(args)
-    ids = [int(x) for x in args.netuids.split(",")] if args.netuids else [u for u in c.list_netuids() if u]
+    ids = [u for u in c.list_netuids() if u] if names == ["all"] else [int(x) for x in names]
+    return _survey(args, (("subnet %d" % u, functools.partial(fetch_metagraph, u, client=c, block=args.block)) for u in ids))
+
+
+def _survey(args, sources) -> int:
     rows = []
-    for u in ids:
+    for label, load in sources:
         try:
-            m = fetch_metagraph(u, client=c, block=args.block)
+            m = load()
         except (RpcError, KeyError, ValueError) as ex:
-            print("subnet %d: skipped (%s)" % (u, str(ex)[:80]), file=sys.stderr)
+            print("%s: skipped (%s)" % (label, str(ex)[:80]), file=sys.stderr)
             continue
         if args.save_dir:
             os.makedirs(args.save_dir, exist_ok=True)
-            save_snapshot(m, os.path.join(args.save_dir, "sn%d.json.gz" % u))
+            save_snapshot(m, os.path.join(args.save_dir, "sn%d.json.gz" % m.netuid))
         r = lint(m)
         rows.append(r)
         print("SN%-3d score %3d %s  high %d medium %d low %d  codes: %s" % (
-            u, r.score, r.grade, r.count("high"), r.count("medium"), r.count("low"),
+            m.netuid, r.score, r.grade, r.count("high"), r.count("medium"), r.count("low"),
             ",".join(sorted({f.code for f in r.findings if f.severity != "info"}))), flush=True)
     if args.json:
         with open(args.json, "w") as fh:
             json.dump([r.to_dict() for r in rows], fh, indent=1)
-    return 0
+    if args.html and rows:
+        with open(args.html, "w", encoding="utf-8") as fh:
+            fh.write(render_overview(rows))
+    return 0 if rows else 3
 
 
 def cmd_sim(args) -> int:
@@ -211,9 +230,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_list)
 
     s = sub.add_parser("survey", parents=[net, past], help="lint many subnets and print one line each")
-    s.add_argument("--netuids", help="comma separated; default: all")
+    s.add_argument("--netuids", help="numbers separated by commas (default: all)")
     s.add_argument("--save-dir")
+    s.add_argument("--snapshots", metavar="DIR", help="lint the snapshots in this directory instead of reading the chain")
     s.add_argument("--json", help="write full reports to this JSON file")
+    s.add_argument("--html", help="write one page with all subnets to this file")
     s.set_defaults(fn=cmd_survey)
 
     s = sub.add_parser("sim", help="generate a synthetic subnet, run offline consensus, and lint it")

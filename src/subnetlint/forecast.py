@@ -147,15 +147,20 @@ class Forecast:
         def pair(name: str, u: int) -> Dict[str, float]:
             return {"now": round(float(getattr(b, name)[u]), 6), "changed": round(float(getattr(r, name)[u]), 6)}
 
+        daily = [m.alpha_per_day(x.incentive, x.dividends) for x in (b, r)]
+
+        def pay(k: int, u: int) -> Dict[str, float]:
+            return {"now": round(float(daily[0][k][u]), 3), "changed": round(float(daily[1][k][u]), 3)}
+
         inc = np.flatnonzero((b.incentive > 0) | (r.incentive > 0))
-        return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "network": m.network, "block": m.block,
+        return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
                 "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
                 "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
                                 "votes": bool(r.active_stake[u] > 0), "validator_trust": pair("validator_trust", u),
-                                "dividends": pair("dividends", u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
+                                "dividends": pair("dividends", u), "alpha_per_day": pay(1, u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
                 "miners": [{"uid": int(u), "hotkey": m.hotkeys[u], "withheld": u in (m.owner_uids or []),
-                            "incentive": pair("incentive", u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
+                            "incentive": pair("incentive", u), "alpha_per_day": pay(0, u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
 
 
 def _validators(m: Metagraph) -> List[int]:
@@ -203,17 +208,19 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
             return a if not changed else "%s -> %s" % (a, b) if a != b else a
         return f
 
-    L = ["subnet %d (%s)  block %d  %s around block %d (in %d blocks)"
-         % (m.netuid, m.network, m.block, "next epoch" if fc.epochs == 1 else "%d epochs ahead," % fc.epochs, fc.block,
+    L = ["subnet %d%s (%s)  block %d  %s around block %d (in %d blocks)"
+         % (m.netuid, m.name and " " + m.name, m.network, m.block, "next epoch" if fc.epochs == 1 else "%d epochs ahead," % fc.epochs, fc.block,
             fc.block - m.block)]
     L += ["change: " + c for c in fc.changes] + ["note: " + n for n in fc.notes]
     if changed:
         mine = next((v for v in d["validators"] if v["uid"] == fc.uid), None)
         if mine:
-            t, v = mine["validator_trust"], mine["dividends"]
+            t, v, a = mine["validator_trust"], mine["dividends"], mine["alpha_per_day"]
             L.append("effect on uid %d: trust %.3f -> %.3f, dividends %.2f%% -> %.2f%%%s" % (
                 fc.uid, t["now"], t["changed"], 100 * v["now"], 100 * v["changed"],
                 " (%+.0f%%)" % (100 * (v["changed"] / v["now"] - 1)) if v["now"] > 0 else ""))
+            if a["now"] >= 1 or a["changed"] >= 1:
+                L.append("that is about {:,.0f} -> {:,.0f} alpha a day for the hotkey and those who delegate to it".format(a["now"], a["changed"]))
         L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
     vals = d["validators"]
     show = vals[:limit] + [v for v in vals[limit:] if v["uid"] == fc.uid]

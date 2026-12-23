@@ -115,7 +115,7 @@ def render_html(rep) -> str:
     prm = "".join("<tr><td class='l'>%s</td><td>%s</td></tr>" % (e(k), e(val)) for k, val in p.__dict__.items())
     return """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>subnetlint report - subnet %d</title><style>%s</style></head><body><main>
-<h1>subnetlint report: subnet %d</h1>
+<h1>subnetlint report: subnet %d %s</h1>
 <div class="sub">network %s &middot; block %d &middot; %d neurons &middot; %d validators &middot; subnetlint %s</div>
 <div class="card top"><div class="score"><b>%d</b><span>grade %s</span></div><div><div class="pills">%s</div>
 <p class="sub" style="margin:8px 0 0">Read-only analysis of public chain state. Stake is subnet alpha plus weighted root TAO, after child-key delegation.</p></div></div>
@@ -125,5 +125,5 @@ def render_html(rep) -> str:
 <h2>Validator weight similarity</h2><div class="card">%s<p class="sub">Cosine similarity of validator weight vectors. Dark cells off the diagonal are validators that score miners almost identically.</p></div>
 <h2>Validators</h2><div class="card"><table><tr><th>uid</th><th class="l">hotkey</th><th>stake %%</th><th>vtrust</th><th>dividends %%</th><th>blocks since weights</th><th>weights set</th></tr>%s</table></div>
 <h2>Hyperparameters</h2><div class="card"><table>%s</table></div>
-</main></body></html>""" % (m.netuid, CSS, m.netuid, e(m.network), m.block, m.n, int(m.validator_permit.sum()), __version__,
+</main></body></html>""" % (m.netuid, CSS, m.netuid, e(m.name), e(m.network), m.block, m.n, int(m.validator_permit.sum()), __version__,
                             rep.score, rep.grade, cnt, "".join(fl), cardh, stake_bars, inc_bars, _heat(m), vt, prm)
