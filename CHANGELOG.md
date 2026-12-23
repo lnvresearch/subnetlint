@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* README: a result to reproduce in a minute comes first, with one line per claim; links stay in the repository you are reading.
+* Shorter demo video that opens with the result. The old one showed a one-epoch figure under a caption about twelve epochs.
+
 ## 0.4.0 (2026-12-23)
 
 **Wrong in 0.3.0, now fixed**

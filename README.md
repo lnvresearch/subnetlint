@@ -1,7 +1,49 @@
 # subnetlint
 
-**Check a Bittensor subnet's health, and see what a change would do before you make it.** Read-only: no wallet, no keys,
-no TAO.
+**See what new weights or settings would do to a live Bittensor subnet before you change them, and find out what is already wrong
+with it.** Read-only: no wallet, no keys, no TAO.
+
+[Demo video](demo/subnetlint-demo.mp4) (90 seconds) · [What it found on all 142 subnets](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
+
+## Try it in a minute
+
+With [uv](https://docs.astral.sh/uv/) there is nothing to clone or set up. This checks a live subnet:
+
+```bash
+uvx --from git+https://github.com/lnvresearch/subnetlint subnetlint scan --netuid 60
+```
+
+```
+  [HIGH  ] SL106  None of the subnet's emission is set aside for miners (standard: 41%), about 0 alpha a day;
+                  validators get 6%, the owner 18%, and 76% is burned or recycled before anybody is paid.
+```
+
+**Miners there were competing for incentive that pays nothing.** The owner had set the miners' part of the emission to zero on 18 December
+2026; subnet 66 had done the same on 15 December. Tables of incentive do not show it. The chain's own payout events
+[confirm it](docs/FINDINGS.md#highlights): 0 alpha to miners. (Add `--block 9785384` to see the subnet as it was on 23 December.)
+
+With plain Python 3.9 or newer, this forecasts a change that cost a real validator half its trust. The last command
+needs no network:
+
+```bash
+git clone https://github.com/lnvresearch/subnetlint && cd subnetlint
+python3 -m venv .venv && . .venv/bin/activate && pip install .
+subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
+    --weights examples/real-event/new.json --current examples/real-event/current.json
+```
+
+On 5 December 2026 a validator on subnet 91 put all its weight on the owner's uid, which is a vote to burn. The others gave that uid half.
+
+| Validator 139, 12 epochs (14 hours) later | Before | Forecast | What the chain recorded |
+|---|---:|---:|---:|
+| Trust | 1.000 | **0.500** | **0.500** |
+| Share of the subnet's dividends | 9.5% | **5.30%** | **5.29%** |
+
+The forecast starts from the state two epochs before the change, and names the uid that cost the trust.
+`new.json` is what the validator set. What its old code would have set is not on record, so `current.json` is what another validator
+set for the same epoch.
+
+## What it is for
 
 | You run a... | Question | Command |
 |---|---|---|
@@ -10,59 +52,32 @@ no TAO.
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
 | miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 60` |
 
-**A real case.** On 5 December 2026 a validator on subnet 91 put all its weight on the subnet owner's uid, which is a vote to burn.
-The others kept giving that uid half. For 12 epochs, 14 hours, its trust was 0.50 instead of 1.00, and its dividends fell from 9.5% to
-5.3% of the subnet's. This is the forecast from the state two epochs before. `new.json` is what the validator set. What its old code
-would have set is not on record, so `current.json` is what another validator set for the same epoch. The files are in this
-repository, so you can run it offline:
+For example, `subnetlint forecast --netuid 5 --block 9785384 --set yuma3=on --epochs 50` previews Yuma3 on subnet 5. If nothing else
+changes, the largest validator goes from 75% to 86% of the dividends, and the second from 9.5% to 5.6%.
 
-```
-$ subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
-      --weights examples/real-event/new.json --current examples/real-event/current.json
-subnet 91 cascade (finney)  block 9651616  12 epochs ahead, around block 9655936 (in 4320 blocks)
-change: uid 139 puts weight on 1 uid instead of what its current code would set now
-...
-effect on uid 139: trust 1.000 -> 0.500, dividends 9.61% -> 5.30% (-45%)
-...
-WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
-  uid  hotkey        yours%  consensus%  trust lost
-  0    5FcCsoB2R5..  100.00  50.00       0.500       the owner's uid: a vote to burn
-...
-```
+`subnetlint survey --html` puts every subnet on one page:
 
-After 12 epochs with these weights the chain had recorded a trust of 0.500 and 5.29% of the dividends.
+![Overview of all 142 subnets: who holds the stake, how much of the emission reaches miners, how many miners earn](docs/overview.png)
 
-**And one for miners.** On 23 December 2026 miners on subnets 60 and 66 competed for incentive that pays nothing: the owners had set
-the miners' part of the emission to zero on 18 and 15 December. On subnet 22 it had happened the day before, and 238 miners still
-held incentive. Tables of incentive do not show it. `scan` says it in one line (rule SL106), and the chain's payout events [confirm it](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#highlights).
+## How far to trust it
 
-**How far to trust it.** Two separate questions, both checked against the chain:
-
-* *Is the arithmetic right?* `subnetlint replay --netuid N` recomputes the last epoch of any subnet and compares every uid
-  with what the chain stored. On 2026-12-23 we did that for all 142 subnets: incentive, consensus, trust and dividends were
-  never off by more than 1/65535, the smallest step the chain can store, on any uid.
-* *Do forecasts come true?* `subnetlint backtest --netuid N` repeats past weight updates from the state before them. We did 274,
-  most of them from epochs chosen because a validator lost trust. The forecast needs to know what your present code would set
-  (`--current`); in the test, another validator's real weights for the same epoch played that part. Given that, trust came out within
-  0.05 of the forecast on 88%, and 24 of 34 falls were foreseen, with 14 false alarms. Guessing "nothing changes" gets 81% and no
-  fall. Without `--current` it is 43%, with 101 false alarms.
-* *What does that not show?* On epochs picked at random the forecast and "nothing changes" both get 96%: it earns its keep when you
-  change something. 16 of the 24 falls are on two subnets, and most falls were over within five epochs. Just comparing your weights
-  with one good validator's finds the same 24. The forecast adds what the change costs, which uids cost it, and what a setting does.
-
-Method, every row, and what this does not show: [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md).
+* **The arithmetic is the chain's.** We recomputed one epoch of all 142 subnets. Incentive, consensus, trust and dividends were never off
+  by more than 1/65535, the smallest step the chain can store, on any uid. Repeat it on any subnet: `subnetlint replay --netuid N`.
+* **Forecasts were tested on 274 past weight updates**, most of them from epochs chosen because a validator lost trust. Of 34 real falls in trust, 24 were foreseen, with 14 false alarms. Assuming that
+  nothing changes foresees none. Repeat it: `subnetlint backtest --netuid N`.
+* **What it adds to comparing weights by hand.** It says what the change costs in dividends, which uids cause it, and what a new *setting*
+  would do. For spotting a fall alone, holding your weights against one good validator's does as well: the same 24, with 16 false alarms.
+* **Limits.** In that test another validator's weights stood in for "your present code". In an ordinary epoch the forecast is no better than
+  expecting no change: use it when you change something. Previews of settings are hardly tested on history, because owners rarely
+  change them. [All figures, every row and what they do not show](docs/FINDINGS.md#do-forecasts-come-true).
 
 > **Hackathon note.** subnetlint is new code, written from scratch for the 2026 Bittensor Global Hackathon (Track 2,
 > Developer Tools & Infrastructure). It reuses no pre-existing project code.
 
 ## Install
 
-```bash
-git clone https://gitlab.com/lnvresearch/subnetlint.git && cd subnetlint
-python3 -m venv .venv && . .venv/bin/activate
-pip install .                   # Python 3.9 or newer; the only dependency is numpy
-subnetlint scan --netuid 1      # a few seconds; longer when the public node is busy
-```
+`pip install git+https://github.com/lnvresearch/subnetlint`, or from a clone as above. Python 3.9 or newer; the only dependency is numpy.
+A scan takes a few seconds, longer when the public node is busy.
 
 ## Health check: `scan`
 
@@ -111,7 +126,7 @@ PARAMETERS
 ```
 
 26 rules, each with a stable code, a severity, the uids involved, why it matters and what to do
-(`subnetlint explain SL301`, or [docs/METRICS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/METRICS.md) for all of them).
+(`subnetlint explain SL301`, or [docs/METRICS.md](docs/METRICS.md) for all of them).
 
 | Code | Finding | Code | Finding |
 |---|---|---|---|
@@ -152,10 +167,10 @@ subnetlint scan --netuid 64 --format json -o subnetlint-baseline.json      # com
 subnetlint scan --netuid 64 --baseline subnetlint-baseline.json --fail-on high
 ```
 
-As a GitHub Action (full workflow in [examples/github-workflow.yml](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/examples/github-workflow.yml)):
+As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/github-workflow.yml)):
 
 ```yaml
-- uses: lnvresearch/subnetlint@main     # GitHub mirror of https://gitlab.com/lnvresearch/subnetlint
+- uses: lnvresearch/subnetlint@main
   with: {netuid: "64", fail-on: "high", baseline: "subnetlint-baseline.json"}
 ```
 
@@ -173,7 +188,8 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](https://gitl
   yet, version key too low.
 * `--current FILE`: what your present code would set *now*, in the same format. **Give this whenever you test new scoring
   code.** The weights on chain are an epoch or more old, and when miners' scores move, every validator moves. Compared with the
-  old weights, even a perfect update looks like a loss of trust. With `--current` the other validators are assumed to move the
+  old weights, even a perfect update looks like a loss of trust: in the test on past updates that gave 101 false alarms instead of 14.
+  With `--current` the other validators are assumed to move the
   way your present code did, less what they have moved already, and what remains is the effect of your change.
 * Where the two files come from: run your new code and your present code once each, and write a file where they set weights. With
   the Bittensor SDK's `bt.set_weights(netuid, weights, ...)`, where `weights` is `{uid: weight}`:
@@ -199,8 +215,9 @@ Installing the package registers a pytest plugin. No chain and no TAO needed:
 
 ```python
 def test_new_scoring_stays_in_consensus(chain_snapshot, run_forecast):      # pytest --subnetlint-snapshot=snap.json.gz
-    weights = my_scoring(chain_snapshot)                                    # {uid: weight}
-    assert run_forecast(chain_snapshot, uid=253, weights=weights).new.validator_trust[253] > 0.9
+    new, old = my_scoring(chain_snapshot), my_old_scoring(chain_snapshot)   # {uid: weight}
+    fc = run_forecast(chain_snapshot, uid=253, weights=new, current=old)
+    assert fc.new.validator_trust[253] > 0.9
 
 def test_cheater_is_clipped(make_subnet, run_yuma):
     m = make_subnet(n=48, validators=6, seed=7)                             # synthetic subnet
@@ -211,7 +228,7 @@ def test_cheater_is_clipped(make_subnet, run_yuma):
 ```
 
 Other fixtures: `make_subnet_series`, `lint_subnet`. More in
-[examples/test_my_incentive_mechanism.py](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/examples/test_my_incentive_mechanism.py). `subnetlint sim --scenario copier`
+[examples/test_my_incentive_mechanism.py](examples/test_my_incentive_mechanism.py). `subnetlint sim --scenario copier`
 builds a synthetic broken subnet from the command line; the scenarios are `whale`, `copier`, `clones`, `stale`, `dead_miners`,
 `sybil`, `uniform` and `no_commit_reveal`.
 
@@ -229,19 +246,19 @@ print(forecast(m, [("yuma3", True)], epochs=50).to_dict()["validators"][0])
 
 ## What it found on the live network
 
-All 142 subnets at block 9785384, 2026-12-23, [on one page](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/index.html) (download it to open it; details, data and method
-in [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md)):
+All 142 subnets at block 9785384, 2026-12-23, on one page: [docs/index.html](docs/index.html) (details, data and method
+in [docs/FINDINGS.md](docs/FINDINGS.md)):
 
 * on 91 of the 131 Yuma subnets one validator holds more than half of the validator stake;
 * 11 subnets run Null consensus, where one validator decides alone; on subnet 57 its weights were 20 days old;
-* on 29 subnets no alpha at all reaches a miner: on 26 no miner has incentive, on 3 incentive pays nothing. On 53 subnets the
+* on 29 subnets no alpha at all reaches a miner: on 26 no miner has incentive, on 3 (22, 60 and 66) incentive pays nothing. On 53 subnets the
   owner gives miners and validators different shares, and on 9 it burns or recycles 17% or more of the emission before anybody is paid;
 * on 70 subnets a group of validators with a third or more of the stake publishes practically the same weights;
 * on 52 subnets the top miner holds a validator permit, so tools that go by the permit take it for a validator.
 
-[A separate program](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/tools/crosscheck.py) that shares no code with subnetlint
+[A separate program](tools/crosscheck.py) that shares no code with subnetlint
 recomputes the figures behind most of this, for all 142 subnets, and found no difference. You can run it on any survey. Earlier
-versions had errors: what they got wrong is listed in [Corrections](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
+versions had errors: what they got wrong is listed in [Corrections](docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
 
 ## Archive snapshots permanently (Arweave)
 
@@ -252,7 +269,7 @@ subnetlint archive verify <manifest-tx-id> --check-chain     # anyone can run th
 ```
 
 Anyone can later download the same bytes, re-run the linter and compare. This proves the data is unchanged since upload,
-not that it was read honestly from the chain. See [docs/ARCHIVE.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/ARCHIVE.md).
+not that it was read honestly from the chain. See [docs/ARCHIVE.md](docs/ARCHIVE.md).
 
 ## Limitations
 
@@ -266,13 +283,13 @@ not that it was read honestly from the chain. See [docs/ARCHIVE.md](https://gitl
 
 ## Documentation
 
-* [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md): the live network, and how close the epoch model is to the chain
-* [docs/METRICS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/METRICS.md): every rule, trigger and remedy
-* [docs/ARCHITECTURE.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/ARCHITECTURE.md): data flow, chain storage used, epoch model, how to add a rule
-* [docs/ARCHIVE.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/ARCHIVE.md): permanent snapshot archive on Arweave
-* [docs/PITCH.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/PITCH.md): summary and go-to-market
-* [CHANGELOG.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/CHANGELOG.md): releases and corrections
-* Demo video: [demo/subnetlint-demo.mp4](https://gitlab.com/lnvresearch/subnetlint/-/raw/main/demo/subnetlint-demo.mp4)
+* [docs/FINDINGS.md](docs/FINDINGS.md): the live network, and how close the epoch model is to the chain
+* [docs/METRICS.md](docs/METRICS.md): every rule, trigger and remedy
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): data flow, chain storage used, epoch model, how to add a rule
+* [docs/ARCHIVE.md](docs/ARCHIVE.md): permanent snapshot archive on Arweave
+* [docs/PITCH.md](docs/PITCH.md): summary and go-to-market
+* [CHANGELOG.md](CHANGELOG.md): releases and corrections
+* Demo video: [demo/subnetlint-demo.mp4](demo/subnetlint-demo.mp4)
 
 ## Development
 
@@ -285,4 +302,4 @@ pytest -q examples
 
 ## License
 
-MIT
+MIT. Mirror of this repository: https://gitlab.com/lnvresearch/subnetlint
