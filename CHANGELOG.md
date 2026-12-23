@@ -6,7 +6,7 @@
 
 * **`forecast --weights` cried wolf.** It compared new weights with the ones other validators had set an epoch or more ago. When
   miners' scores move, all validators move, and against old weights a good update looks like a loss of trust. On 274 past
-  updates the forecast trust was within 0.05 of what happened on only 42%. With the new option `--current` it is 88%.
+  updates the forecast trust was within 0.05 of what happened on only 43%. With the new option `--current` it is 88%.
 * **Miners with a validator permit were judged as validators.** The chain gives permits to the uids with the most stake, and on
   68 subnets some of those are miners. Their pay counted as "kept by validators" (SL104), their missing votes as stale weights
   (SL201), and they were left out of miner concentration (SL102). What a uid does decides now, not the permit. A validator that
@@ -17,14 +17,28 @@
   where it was silent or lower before.
 * **Forecasts on subnets whose activity cutoff is one epoch** said that nobody votes. Validators that voted in the last epoch
   are now expected to vote again.
-* A brief network failure in the middle of a scan or survey is retried instead of reported as a wrong address.
+* **`--epochs N` kept silent validators alive.** They now age towards the activity cutoff and drop out.
+* **Forecasts and rate limits follow the runtime more closely**: the owner needs no minimum stake, a uid that just registered
+  has to wait for the rate limit, bonds left from before a switch between Null consensus and Yuma are used, and `kappa` 0 is
+  computed as the chain does. The warning about a maximum weight is gone, because the chain no longer enforces one.
+* **`--baseline` missed findings that got worse at the same severity.** A share that grew by 10 percentage points or another
+  validator behind a finding now counts as worse. A baseline from another subnet is refused.
+* **Exit code 1 for a mistyped option or an unknown subnet.** It was 2, the code for a finding, so a typing error in CI looked like
+  an unhealthy subnet. Ctrl-C ends with 130.
+* A brief network failure in the middle of a scan or survey is retried instead of reported as a wrong address, and an unreadable
+  answer or a damaged snapshot file is named instead of ending in a traceback.
 * `archive verify` took ids that start with a dash for an option.
 
 If you use `--baseline`, look at the new report once and commit a new baseline.
 
 **New**
 
-* `forecast --current FILE`: what your present code would set now. The market is assumed to move the way it does.
+* SL106: how much of the emission is set aside for miners at all. On five subnets it is nothing, on three of those miners compete
+  for incentive regardless. `scan` and `survey --html` show the split. SL104 is high from 90% withheld when the split is known.
+* `forecast --current FILE`: what your present code would set now. The market is assumed to move the way it does, less what each
+  validator has moved already.
+* `subnetlint weights --netuid N --uid U`: the weights a validator has on chain, as a file for `forecast` to start from.
+* `forecast --set` refuses values the chain refuses, and says when a setting is already in place or has no effect.
 * `subnetlint backtest`: repeat past weight updates of a subnet and compare the forecast with what happened.
 * `forecast` lists the weights above consensus and the trust each one costs, and says how many alpha a day are at stake.
 * `--block N` for `scan`, `snapshot`, `survey` and `forecast`: the chain as it was, from an archive node if need be.
@@ -33,7 +47,8 @@ If you use `--baseline`, look at the new report once and commit a new baseline.
 * Subnet names in reports. Mistakes in options and files are reported before the chain is read.
 * Reading a subnet takes fewer, larger requests, and waits as long as a busy node asks for.
 * GitHub Action: runs in its own environment, writes a job summary, can be used more than once in a run. The report artifact is
-  now called `subnetlint-report-<netuid>`.
+  now called `subnetlint-report-<netuid>`. `fail-on: "none"` only reports.
+* `tools/crosscheck.py` recomputes the main figures of a survey without using any code of subnetlint.
 * Snapshot format version 4. Older snapshots load and are judged as before.
 
 ## 0.3.0 (2026-12-22)

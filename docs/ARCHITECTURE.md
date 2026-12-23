@@ -15,7 +15,9 @@
                           /        |         \
                    report/text  report/json  report/html (one subnet), report/overview (all of them)
                                    |
-                                  cli.py  (scan, forecast, snapshot, list, survey, sim, replay, backtest, explain, archive)
+                                  cli.py  (scan, forecast, weights, snapshot, list, survey, sim, replay, backtest, explain, archive)
+
+ tools/crosscheck.py: imports none of the above; recomputes a survey's main figures from the runtime's own calls
 ```
 
 ## Design choices
@@ -52,7 +54,7 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 |---|---|
 | neuron count, hotkeys | `SubnetworkN`, `Keys(netuid, uid)` |
 | incentive, dividends, consensus, validator trust | `Incentive`, `Dividends`, `Consensus`, `ValidatorTrust` (u16, divided by 65535) |
-| emission | `Emission` (alpha rao) |
+| emission | `Emission` (alpha rao), `SubnetAlphaOutEmission` (alpha per block), `SubnetEmissionWeights` (parts for burning, recycling, owner, validators, miners) |
 | validator permit, activity | `ValidatorPermit`, `Active`, `LastUpdate` |
 | registration block | `BlockAtRegistration(netuid, uid)` |
 | stake | `TotalHotkeyAlpha(hotkey, netuid)` (alpha), `TotalHotkeyAlpha(hotkey, 0)` (root TAO, validators only), `TaoWeight`, `ParentKeys`, `ChildKeys`, `ChildkeyThresholdSuspended`, `StakeThreshold` |
@@ -61,7 +63,7 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 | further mechanisms | the same maps and `LastUpdate`, `Incentive`, `ConsensusByMechanism` under `netuid + 4096 x mechanism`; `MechanismCountCurrent`, `MechanismEmissionSplit` |
 | name | first field of `SubnetIdentitiesV3`, control characters removed |
 | endpoints | `Axons(netuid, hotkey)` |
-| hyperparameters | `Tempo`, `LastEpochBlock`, `PendingEpochAt`, `ImmunityPeriod`, `ActivityCutoffFactorMilli`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn` |
+| hyperparameters | `Tempo`, `LastEpochBlock`, `PendingEpochAt`, `ImmunityPeriod`, `ActivityCutoffFactorMilli`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn`, `WeightsVersionKey` |
 | consensus settings | `SubnetEpochConsensus`, `Kappa`, `Yuma3On`, `BondsPenalty`, `BondsMovingAverage`, `LiquidAlphaOn`, `LiquidAlphaConsensusMode`, `AlphaValues`, `AlphaSigmoidSteepness` |
 
 Subnet ids come from the keys of `NetworksAdded`. Weights of every permitted validator are fetched in one pass;
@@ -84,17 +86,18 @@ nothing else on a subnet is touched.
 
 A forecast adds two assumptions. Validators that voted within the last epoch vote again in time; those that already skipped an
 epoch keep ageing towards the activity cutoff. And the weights they vote are the ones they have now or, with `--current`, those
-weights moved the way your own code's weights moved: the difference between `--current` and what you have on chain is added to the
-row of every validator within the activity cutoff, which is then cut at zero and normalised. Disagreements between validators stay
-as they are.
+weights moved the way your own code's weights moved. The step is the difference between `--current` and what you have on chain. For
+every other validator within the activity cutoff we measure how much of that step its row already shows (the projection of its
+distance from your old row onto the step, between 0 and 1), because it may have voted since, and add the rest. The row is then cut
+at zero and normalised. Disagreements between validators stay as they are.
 
 Not modelled: the mask for miners that registered after a weight commit that is still hidden.
 
 `subnetlint replay --netuid N` is the check: it reads the state one block before the subnet's last epoch, recomputes the
 epoch, and compares every uid with what the chain stored. `tests/test_epoch.py` does the same offline on recorded epochs.
 `forecast.py` runs the model on the current state, with and without a change. `backtest.py` checks the assumptions rather than
-the arithmetic: it takes the state from before a past weight update became possible, forecasts, and compares with what followed. `sim/yuma.py` exposes the arithmetic on
-plain arrays for unit tests.
+the arithmetic: it takes the state from before a past weight update became possible, forecasts, and compares with what followed.
+`sim/yuma.py` exposes the arithmetic on plain arrays for unit tests.
 
 `sim/gen.py` creates synthetic subnets from named scenarios (`healthy`, `whale`, `copier`, `clones`, `stale`,
 `dead_miners`, `sybil`, `uniform`, `no_commit_reveal`) and multi-epoch series with drifting miner quality. Scenarios

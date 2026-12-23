@@ -6,20 +6,20 @@ subnet's consensus is unhealthy. Read-only, no wallet, no TAO.
 ## Problem
 
 Validators and subnet owners make changes blind. Deploy new scoring code, and you learn whether consensus clips it from the
-dividends you lose. That is not a rare accident: in the month to 23 December 2026, 37 validators with at least 2% of their
-subnet's dividends saw their trust fall from above 0.8 to below 0.6 within 12 hours. A localnet does not answer the question,
+dividends you lose. Falls are not rare: in the month to 22 December 2026, 37 validators with at least 2% of their subnet's
+dividends saw their trust go from above 0.8 to below 0.6 within 12 hours, for whatever reason. A localnet does not answer the question,
 because it does not have your subnet's validators, stake, bonds and weights.
 
-The second problem is that nobody watches. Which validator really decides, whose weights are stale, whether incentive goes to
-miners or is burned: all of it is on chain, none of it is visible without decoding storage, and it is easy to get wrong. We got
-it wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-versions-of-this-page)).
+The second problem is that nobody watches. On subnets 22, 60 and 66, 243 miners hold incentive that pays nothing, because the owner
+set the miners' part of the emission to zero. Which validator really decides, whose weights are stale, what is burned: all of it
+is on chain, hard to see without decoding storage, and easy to get wrong. We got it wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-versions-of-this-page)).
 
 ## Solution
 
 * `subnetlint forecast` takes the state of any subnet and computes the next epochs twice: with your present code's weights or
   the present settings, and with the new ones. It names the uids that cost you trust, and why the chain would reject or ignore
   your weights.
-* `subnetlint scan` turns a subnet into a report with 25 documented rules: severity, uids, reason, remedy. Terminal, JSON,
+* `subnetlint scan` turns a subnet into a report with 26 documented rules: severity, uids, reason, remedy. Terminal, JSON,
   HTML. `subnetlint survey --html` does that for the whole network on [one page](index.html).
 * A pytest plugin and a GitHub Action put both into a team's normal workflow. A baseline keeps CI green until something
   new breaks.
@@ -29,9 +29,13 @@ it wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-
 
 * **The arithmetic is the chain's.** On all 142 subnets, a recomputed epoch matches incentive, consensus, trust and dividends
   to 1/65535, the smallest step the chain can store, on every uid. Repeat it: `subnetlint replay --netuid N`.
-* **Most forecasts come true.** On 274 real weight updates from 24 subnets, forecast trust was within 0.05 of what happened on 88%,
-  and 24 of 34 real falls were visible beforehand, with 14 false alarms. Guessing that nothing changes is right on 81% and finds
-  none of the falls. Repeat it: `subnetlint backtest --netuid N`.
+* **Forecasts are tested on history.** On 274 real weight updates from 24 subnets, most from epochs chosen because a validator lost
+  trust, 24 of 34 falls were visible beforehand, with 14 false alarms. Forecast trust was within 0.05 of what happened on 88%;
+  guessing that nothing changes gets 81% and finds none of the falls. On random epochs both get 96%. Another validator's real
+  weights stood in for "your present code". [Limits and every row](FINDINGS.md#do-forecasts-come-true). Repeat it:
+  `subnetlint backtest --netuid N`.
+* **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the
+  runtime's own calls, and agrees on all 142 subnets.
 * **It changed because of that test.** The first version compared new weights with what others had on chain, and cried wolf on
   most good updates. The test on past epochs showed it, and `--current` is the fix.
 
@@ -42,7 +46,7 @@ it wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-
 | Validator teams | Test new scoring weights against the real subnet before deploying |
 | Subnet owners | Preview a hyperparameter change; get a failing check when health regresses |
 | Subnet developers | Test scoring code against cheaters in pytest, without a chain |
-| Miners | See whether a subnet pays miners, and who decides, before registering |
+| Miners | See whether a subnet pays miners at all, and who decides, before registering |
 | Delegators and analysts | Compare subnets on concentration, not only on emission |
 
 ## How it differs from other tools

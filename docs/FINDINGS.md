@@ -7,10 +7,11 @@ explanations for each rule.
 
 This page replaces the numbers published with earlier versions. Many of those were wrong, see
 [Corrections](#corrections-to-earlier-versions-of-this-page). For that reason the main numbers here were computed a second time
-by a separate program that shares no code with subnetlint and gets its input from the chain's own `get_metagraph` runtime call:
-Null consensus, the top validator's stake share, incentive burned, the top miner's share, how many miners earn, how many mature
-miners earn nothing, and (on the 132 subnets with one mechanism) which subnets have identical weights. The two agreed on all
-142 subnets.
+by a separate program, [tools/crosscheck.py](../tools/crosscheck.py), that uses no code of subnetlint and gets its input from the
+chain's own `get_metagraph` and `get_subnet_emission_weights` runtime calls: Null consensus, the top validator's stake share,
+incentive withheld from miners, the top miner's share, how many miners earn, how many mature miners earn nothing, how the
+emission is split, and (on the 132 subnets with one mechanism) which subnets have identical weights. The two agreed on all 142
+subnets. To repeat that: `subnetlint survey --block 9785384 --json survey.json`, then `python tools/crosscheck.py survey.json`.
 
 ## Is the arithmetic right?
 
@@ -47,33 +48,47 @@ commit-reveal hides them), and the validator's new weights. `--current` needs wh
 at that moment, which history does not record. Another validator's weights for the same epoch stand in for it: the one with the
 least stake among those that were in consensus beforehand.
 
-| | Trust within 0.05 of what happened | Falls of more than 0.2 foreseen (34) | False alarms | Dividends within 10% |
+| All 274 updates | Trust within 0.05 of what happened | Falls of more than 0.2 foreseen (34) | False alarms | Dividends within 10% |
 |---|---:|---:|---:|---:|
 | `forecast --weights --current` | **88%** | **24** | 14 | 86% |
-| `forecast --weights` alone, the only way before 0.4.0 | 42% | 10 | 102 | 58% |
-| Guess: nothing changes | 81% | 0 | 0 | 80% |
+| `forecast --weights` alone, the only way before 0.4.0 | 43% | 10 | 101 | 55% |
+| Guess: nothing changes | 81% | 0 | 0 | 77% |
+| Guess: trust will be the overlap of the new weights with the stand-in's | 82% | 24 | 16 | |
 
-What we take from this:
+**These figures need care**, because the test is easier in some places than in others:
 
+| Part of the updates | Updates | Falls | `--current` within 0.05 | "Nothing changes" within 0.05 | Falls foreseen |
+|---|---:|---:|---:|---:|---:|
+| The validator's weights were its own | 132 | 29 | 80% | 65% | 24 |
+| They were the same as the stand-in's (99% overlap or more) | 142 | 5 | 96% | 96% | 0 |
+| Epochs picked at random | 67 | 2 | 96% | 96% | 0 |
+| Epochs chosen because a trust fell | 207 | 32 | 86% | 77% | 24 |
+
+* **In an ordinary epoch the forecast is no better than expecting no change.** Its use is in the other epochs: when a validator
+  starts to do something the others do not.
 * **Without `--current`, `forecast --weights` cries wolf.** The weights on chain are one or more epochs old. When miners' scores
   move, all validators move, and against the others' old weights a perfectly good update looks like a loss of trust. This is why
   0.4.0 has `--current`, and why the forecast says so if it is missing.
-* **With it, most real falls are visible beforehand.** The clearest kind is a validator that starts doing something of its own: on
-  subnet 101 one put 90% of its weight on a single uid, and its trust went from 0.95 to 0.099. The forecast said 0.099.
+* **With it, 24 of 34 falls were visible beforehand.** On subnet 101 a validator put 90% of its weight on a single uid, and its trust
+  went from 0.95 to 0.099. The forecast said 0.100. But 16 of the 24 are on two subnets, 18 and 71.
 * **Ten falls were missed**, and in each of them the stand-in fell as well. If your present code is itself about to leave the
   majority, comparing with it cannot show that.
+* **Comparing your weights with one good validator's finds the same number of falls.** What the epoch model adds is precision (80%
+  against 67% on the 132), the effect on dividends, which uids cost the trust, and settings.
 
 Every row is in [data/backtest-2026-12-23.csv](data/backtest-2026-12-23.csv). To repeat one:
 `subnetlint backtest --netuid 101 --block 9752046 --epochs 1`; to see how forecasts do on your subnet lately:
 `subnetlint backtest --netuid N`. The subnet 101 case is also a test fixture.
 
-What this does not show: all of these subnets have commit-reveal on (on the others, no update had a stand-in), and epochs with a
-fall are over-represented on purpose; on the random ones alone, 94% of forecasts were within 0.05, and so were 96% of "nothing
-changes". Settings (`--set`) are hardly tested, because owners rarely change them: three real switches in that month (subnets 23
-and 46 to Null consensus, 133 to liquid alpha) came out as forecast, but moved less than 1% of dividends.
+What this does not show: all of these subnets have commit-reveal on (on the others, no update had a stand-in). In 16 of the 34
+epochs chosen for a fall, no update in the table fell: in most of them the validator that lost trust had kept its old weights while
+the others moved on. Settings (`--set`) are hardly tested, because owners rarely change them: three real switches in that month
+(subnets 23 and 46 to Null consensus, 133 to liquid alpha) came out as forecast, but moved less than 1% of dividends.
 
 Trust falls are not rare. Between 23 November and 22 December, sampled every 12 hours, 37 validators with at least 2% of their
-subnet's dividends, on 26 subnets, fell from above 0.8 to below 0.6 between two samples while still voting.
+subnet's dividends, on 26 subnets, fell from above 0.8 to below 0.6 between two samples, for whatever reason. Falls to exactly
+zero are left out, because there the validator may simply have stopped voting. The 84 falls are listed in
+[data/trust-falls-2026-12-23.csv](data/trust-falls-2026-12-23.csv).
 
 ## How common is each finding?
 
@@ -83,20 +98,29 @@ subnet's dividends, on 26 subnets, fell from above 0.8 to below 0.6 between two 
 | SL401 | 125 | medium (122) | a quarter or more of the mature miners earn nothing |
 | SL102 | 83 | high (62) | incentive is concentrated in a few miners |
 | SL301 | 75 | high (70) | several validators publish near-identical weights |
-| SL104 | 55 | medium (49) | 10% or more of incentive is withheld from miners |
+| SL104 | 55 | high (35) | 10% or more of incentive is withheld from miners |
 | SL203 | 49 | medium (2) | a validator permit, stake, and no vote |
 | SL501 | 41 | medium (20) | commit-reveal is off |
 | SL103 | 40 | medium | one validator receives most dividends |
 | SL201 | 37 | high (9) | validators with stake are past the activity cutoff |
 | SL404 | 33 | medium (8) | many miner slots behind one address |
 | SL206 | 23 | medium (21) | uniform or single-target weights |
+| SL106 | 12 | high (5) | the owner set aside little of the emission for miners, or burns part of it first |
 | SL105 | 11 | medium | Null consensus, one validator decides |
 
-In brackets: subnets at that severity. Health scores range from 37 to 93, median 66. 129 subnets have at least one high
+In brackets: subnets at that severity. Health scores range from 25 to 93, median 64. 136 subnets have at least one high
 finding, which is why CI needs [a baseline](../README.md#in-ci).
 
 ## Highlights
 
+* **On three subnets miners compete for incentive that pays nothing.** The owner of a subnet decides how its new alpha is split
+  between miners, validators, the owner, burning and recycling (`SubnetEmissionWeights`). The usual split gives miners 41%. On subnets
+  22, 60 and 66 the miners' part is zero, while 238, 2 and 3 miners hold incentive there; 94%, 76% and 94% of the emission is burned
+  before anybody is paid. We checked the money, not only the setting: the alpha held by the top miners' hotkeys (up to three on each)
+  did not grow at the last epoch, while on subnets 4, 5 and 44 it grew by exactly what incentive and split predict. The part is also zero on
+  subnets 33 and 69, where no miner has incentive. An owner may have good reasons, or pay miners in another way; a miner should ask.
+* **Taking both together, no alpha reaches a miner on 29 subnets**, and on 39 miners get less than a tenth of the usual 41%.
+  The median is 33%. Nine subnets burn or recycle 17% or more first (3, 22, 44, 60, 66, 69, 76, 118 and 120).
 * **One validator holds more than half of the validator stake on 91 of the 131 Yuma subnets.** With the default kappa of
   0.5 that validator, when active, alone sets the median that clips everyone else.
 * **On 11 subnets one validator decides by design.** Subnets 3, 23, 24, 37, 42, 46, 57, 58, 116, 120 and 135 run Null
@@ -141,7 +165,7 @@ shows that anyone copied.
 | Subnet 44: 13 of 15 validators stale, all incentive burned, no miner earns | All false. 8 validators vote and 3 miners share the incentive | Only mechanism 0 was read, and subnet 44 pays through mechanism 1. Subnets 12, 68, 70, 87, 89, 93, 104, 107 and 120 also have several |
 | On 67 subnets validators with a third of the stake publish the same weights | 75 on that day | One loosely similar validator hid an identical group |
 | On 82 subnets the owner receives no incentive | 75 on that day | Shares below 0.1% were counted as none |
-| `forecast --weights` shows what happens to your trust | Only right on 42% of past updates | See [above](#do-forecasts-come-true): it needs `--current` |
+| `forecast --weights` shows what happens to your trust | Only right on 43% of past updates | See [above](#do-forecasts-come-true): it needs `--current` |
 | Forecasts on subnet 28 | Were nonsense: "nobody votes" | The activity cutoff there is one epoch, and validators were not expected to vote again |
 
 **Published with 0.1.0 and 0.2.x.**

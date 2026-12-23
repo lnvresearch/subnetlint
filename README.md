@@ -6,11 +6,15 @@ no TAO.
 | You run a... | Question | Command |
 |---|---|---|
 | validator | If I deploy this scoring code, do I keep my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights new.json --current current.json` |
-| subnet | What changes if I turn on liquid alpha or move kappa? | `subnetlint forecast --netuid 1 --set liquid_alpha=on --epochs 50` |
+| subnet | What would Yuma3 or another kappa change for my validators? | `subnetlint forecast --netuid 64 --set yuma3=on --epochs 50` |
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
-| miner | Does this subnet pay miners, or burn it? Who decides? | `subnetlint scan --netuid 1` |
+| miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 22` |
 
-**A real case.** In December 2026 a validator on subnet 101 changed its weights, and at block 9752046 its trust fell from
+**Two real cases.** On subnets 22, 60 and 66, 243 miners had incentive on 23 December 2026, and the chain paid them
+nothing for it: the owner had set the miners' share of the emission to zero. Incentive tables do not show that; `scan` says it in
+one line (rule SL106), and the miners' balances around an epoch [confirm it](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#highlights).
+
+In December 2026 a validator on subnet 101 changed its weights, and at block 9752046 its trust fell from
 0.95 to 0.099. This is the forecast from the state two epochs earlier. `new.json` is what it set. What its old code would have
 set is not on record, so `current.json` is what another validator, one in consensus, set for the same epoch. The files are in this
 repository, so you can run it yourself, offline:
@@ -20,9 +24,8 @@ $ subnetlint forecast --snapshot tests/fixtures/backtest-sn101-before.json.gz --
       --weights examples/real-event/new.json --current examples/real-event/current.json
 subnet 101 Tag101 (finney)  block 9751326  next epoch around block 9751686 (in 360 blocks)
 change: uid 60 sets 246 weights instead of what its current code would set now
-effect on uid 60: trust 0.992 -> 0.100, dividends 8.01% -> 7.16% (-11%)
-the dividends are a share of about 2,955 alpha a day for all validators and their stakers
-
+effect on uid 60: trust 0.971 -> 0.100, dividends 8.07% -> 7.24% (-10%)
+...
 WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
   uid  hotkey        yours%  consensus%  trust lost
   0    5H6Dezn7fr..  90.02   0.00        0.900
@@ -34,12 +37,13 @@ WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
 * *Is the arithmetic right?* `subnetlint replay --netuid N` recomputes the last epoch of any subnet and compares every uid
   with what the chain stored. On 2026-12-23 we did that for all 142 subnets: incentive, consensus, trust and dividends were
   never off by more than 1/65535, the smallest step the chain can store, on any uid.
-* *Do forecasts come true?* `subnetlint backtest --netuid N` repeats past weight updates from the state before them. On 274
-  updates from 24 subnets, trust came out within 0.05 of the forecast on 88%, and 24 of 34 real falls were visible beforehand
-  (with 14 false alarms). Guessing "nothing changes" is right on 81% and sees none of the falls. Without `--current` it is 42%:
-  read [below](#before-you-change-something-forecast) why.
+* *Do forecasts come true?* `subnetlint backtest --netuid N` repeats past weight updates from the state before them. We did 274,
+  most of them from epochs chosen because a validator lost trust. 24 of 34 falls were visible beforehand, with 14 false alarms.
+  Trust came out within 0.05 of the forecast on 88%; guessing "nothing changes" gets 81% there and sees no fall, and on epochs
+  picked at random both get 96%. So it earns its keep when you change something. It needs to know what your present code would
+  set (`--current`): in the test, the real weights of another validator in consensus played that part. Without it, only 43%.
 
-Method, data and what this does not show: [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md).
+Method, every row, and what this does not show: [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md).
 
 > **Hackathon note.** subnetlint is new code, written from scratch for the 2026 Bittensor Global Hackathon (Track 2,
 > Developer Tools & Infrastructure). It reuses no pre-existing project code.
@@ -63,9 +67,9 @@ health score 47/100  grade D   high 2  medium 5  low 2  info 1
 FINDINGS
   [HIGH  ] SL101  1 validator holds more than half of validator stake (top validator: 76%).
              uids: 252
-  [HIGH  ] SL301  8 validators publish identical weights (min pairwise cosine 0.9999), together 98.7% of
-                  validator stake; consistent with weight copying, one entity running several hotkeys, or a
-                  shared scoring service.
+  [HIGH  ] SL301  8 validators publish practically identical weights (min pairwise cosine 0.9999), together
+                  98.7% of validator stake; consistent with weight copying, one entity running several
+                  hotkeys, or a shared scoring service.
              uids: 26, 30, 52, 138, 203, 226, 252, 253
   [MEDIUM] SL102  Top miner takes 41% of miner incentive; 3 of 245 miners earn anything (gini 0.99).
              uids: 182, 184
@@ -90,18 +94,16 @@ VALIDATORS (top by stake)
   252  5HbNZ77cXQ..  76.1    1.000   77.2  91           4
   253  5CUbyC2Ez7..  9.6     1.000   9.8   87           4
   26   5Ev5mQXPh6..  8.7     0.990   8.7   15           8
-  226  5CAQAgXxoU..  1.8     0.999   1.9   62           4
-  52   5D1saVvssc..  1.3     0.995   1.3   68           8
-  248  5HCFWvRqzS..  1.2     0.000   0.0   7244799      1
-  30   5EFPftBRyA..  1.1     0.995   1.1   21           8
-  203  5HBugr1SH2..  0.1     0.999   0.1   34           4
-  206  5H3ZmTZQkN..  0.1     0.000   0.0   87261        0
-  138  5E2LP6EnZ5..  0.0     0.999   0.0   26           4
-  65   5DRgDwMD6m..  0.0     0.000   0.0   187281       0
-...
+  ...
+
+PARAMETERS
+  tempo 99, immunity 7200, activity_cutoff 4950, rate_limit 100, min_weights 1, commit_reveal on, consensus
+  Yuma
+  emission: 41% for miners, 41% for validators, 18% for the owner, 0% burned or recycled; 7,200 alpha a day
+  in all
 ```
 
-25 rules, each with a stable code, a severity, the uids involved, why it matters and what to do
+26 rules, each with a stable code, a severity, the uids involved, why it matters and what to do
 (`subnetlint explain SL301`, or [docs/METRICS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/METRICS.md) for all of them).
 
 | Code | Finding | Code | Finding |
@@ -111,9 +113,10 @@ VALIDATORS (top by stake)
 | SL103 | Dividend concentration | SL405 | Earning miners without endpoint |
 | SL104 | Incentive burned or kept by validators | SL501 | Commit-reveal disabled |
 | SL105 | Null consensus: one validator decides | SL502-505 | Activity cutoff, rate limit, immunity, min weights |
-| SL201-203 | Stale / slow / weightless validators | SL601 | Validator earning far below stake share |
-| SL204-205 | Low validator trust, weak agreement | SL701, SL702 | No usable data; several mechanisms |
-| SL206 | Degenerate (uniform / single-target) weights | SL301, SL302 | Identical weights; lagged weight copying |
+| SL106 | Little emission set aside for miners | SL601 | Validator earning far below stake share |
+| SL201-203 | Stale / slow / weightless validators | SL701, SL702 | No usable data; several mechanisms |
+| SL204-205 | Low validator trust, weak agreement | SL301, SL302 | Near-identical weights; lagged weight copying |
+| SL206 | Degenerate (uniform / single-target) weights | | |
 
 ```bash
 subnetlint scan --netuid 64 --format html -o report.html     # single file, no scripts, easy to share
@@ -128,12 +131,14 @@ subnetlint scan --netuid 64 --previous monday.json.gz        # lagged weight cop
 Subnets that split their emission over several incentive mechanisms are checked mechanism by mechanism.
 
 `--network` takes `finney` (default), `test`, `lite`, `archive` or the HTTP(S) URL of your own node.
-Exit codes: `0` ok, `1` bad input, `2` finding at or above `--fail-on` (or trust below `--min-vtrust`), `3` network error.
+Exit codes: `0` ok, `1` bad input, `2` finding at or above `--fail-on` (or trust below `--min-vtrust`), `3` network error,
+`130` interrupted.
 
 ### In CI
 
 Most live subnets have some high-severity finding today, so a plain `--fail-on high` would always be red. Accept the
-current state once and fail only on what is new or worse:
+current state once and fail only on what is new or worse. Worse means a higher severity, a share that grew by 10 percentage points,
+or another validator behind the finding:
 
 ```bash
 subnetlint scan --netuid 64 --format json -o subnetlint-baseline.json      # commit this file
@@ -147,19 +152,22 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](https://gitl
   with: {netuid: "64", fail-on: "high", baseline: "subnetlint-baseline.json"}
 ```
 
+`fail-on: "none"` only reports. The Action runs on Linux and macOS runners.
+
 ## Before you change something: `forecast`
 
 `forecast` computes the next epoch from the subnet's current weights, stake, bonds and settings. With `--weights` or
 `--set` it computes it a second time with your change and shows both.
 
 * `--weights FILE --uid UID_OR_HOTKEY`: the `uids` and `weights` you would pass to the SDK, as
-  `{"uids": [182, 32], "weights": [1, 1]}` or `{"182": 1, "32": 1}`. The output shows which uids cost you trust. It also lists
-  reasons the chain would reject or ignore the weights: no permit, stake below the threshold, too few uids, over the weight
-  limit, rate limit not over yet.
+  `{"uids": [182, 32], "weights": [1, 1]}` or `{"182": 1, "32": 1}`. `subnetlint weights --netuid 1 --uid 253` prints the ones on
+  chain in that form, to start from. The output shows which uids cost you trust. It also lists
+  reasons the chain would reject or ignore the weights: no permit, stake below the threshold, too few uids, rate limit not over
+  yet, version key too low.
 * `--current FILE`: what your present code would set *now*, in the same format. **Give this whenever you test new scoring
   code.** The weights on chain are an epoch or more old, and when miners' scores move, every validator moves. Compared with the
   old weights, even a perfect update looks like a loss of trust. With `--current` the other validators are assumed to move the
-  way your present code did, and what remains is the effect of your change.
+  way your present code did, less what they have moved already, and what remains is the effect of your change.
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
   `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`.
@@ -210,12 +218,13 @@ in [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs
 
 * on 91 of the 131 Yuma subnets one validator holds more than half of the validator stake;
 * 11 subnets run Null consensus, where one validator decides alone; on subnet 57 its weights were 20 days old;
-* on 35 subnets 90% or more of the incentive goes to the owner's hotkeys and is burned or recycled; on 26 no miner earns anything;
+* on 29 subnets no alpha at all reaches a miner: on 26 no miner has incentive, on 3 incentive pays nothing. On 53 subnets the
+  owner gives miners and validators different shares, and on 9 it burns or recycles 17% or more before anybody is paid;
 * on 70 subnets a group of validators with a third or more of the stake publishes practically the same weights;
 * on 52 subnets the top miner holds a validator permit, so tools that go by the permit take it for a validator.
 
-A separate program that shares no code with subnetlint came to the same numbers. Earlier versions did not: what they got wrong is
-listed in [Corrections](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
+[A separate program](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/tools/crosscheck.py) that shares no code with subnetlint
+came to the same numbers, and you can run it on any survey. Earlier versions did not: what they got wrong is listed in [Corrections](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
 
 ## Archive snapshots permanently (Arweave)
 
