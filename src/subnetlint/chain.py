@@ -238,6 +238,7 @@ class Client:
         self.retries = retries
         self.on_wait = on_wait           # told why a call has to wait, so that a user does not stare at nothing
         self._id = 0
+        self._reached = False            # has this node ever answered? If so, an error is more likely a hiccup than a typo
         self._parts = parts
         self._local = threading.local()  # one kept-alive connection per thread
         # http.client knows nothing about proxies; leave those to urllib.
@@ -265,6 +266,7 @@ class Client:
             con.close()
             self._local.con = None
             raise urllib.error.HTTPError(self.url, r.status, r.reason, r.headers, None)
+        self._reached = True
         return data
 
     def call(self, method: str, params: Optional[list] = None) -> Any:
@@ -291,8 +293,8 @@ class Client:
                 last = e
             attempt += 1
             cause = getattr(last, "reason", None) or last
-            hopeless = isinstance(cause, (socket.gaierror, ConnectionRefusedError, ssl.SSLCertVerificationError)) or (
-                isinstance(last, urllib.error.HTTPError) and last.code in (301, 302, 307, 308, 401, 403, 404, 405))
+            hopeless = not self._reached and (isinstance(cause, (socket.gaierror, ConnectionRefusedError, ssl.SSLCertVerificationError)) or (
+                isinstance(last, urllib.error.HTTPError) and last.code in (301, 302, 307, 308, 401, 403, 404, 405)))
             if hopeless and attempt >= 2:
                 raise RpcError("cannot reach %s: %s" % (self._parts.hostname, last))
             if attempt < self.retries:

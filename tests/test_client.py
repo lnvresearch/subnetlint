@@ -104,6 +104,21 @@ def test_a_wrong_address_fails_at_once(node):
     assert time.time() - t < 5
 
 
+def test_a_hiccup_after_the_node_has_answered_is_waited_out(node, naps, monkeypatch):
+    c = C.Client(node().url)
+    assert c.call("a") == "a"
+    real, left = c._post, [2]
+
+    def offline(body):
+        if left[0]:
+            left[0] -= 1
+            raise C.socket.gaierror(8, "nodename nor servname provided")
+        return real(body)
+
+    monkeypatch.setattr(c, "_post", offline)
+    assert c.call("b") == "b" and naps == [2.0, 4.0]
+
+
 def test_a_misspelt_network_is_refused_before_any_request():
     for bad in ("finny", "wss://entrypoint-finney.opentensor.ai", "http://"):
         with pytest.raises(ValueError, match="unknown network"):
