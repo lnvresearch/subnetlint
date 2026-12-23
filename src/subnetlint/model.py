@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import zlib
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -37,6 +38,7 @@ class Params:
     alpha_steepness: Optional[int] = None
     stake_threshold: Optional[float] = None    # stake below this does not count
     mechanisms: Optional[int] = None
+    weights_version: Optional[int] = None      # weights submitted with a lower version key are rejected; 0: any goes
 
 
 def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -54,6 +56,11 @@ def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
     if not p.get("max_weights_limit"):
         p["max_weights_limit"] = 65535
     return p
+
+
+def printable(text: str, limit: int = 200) -> str:
+    """Text from a chain or a file, without line breaks and control characters that could change what a terminal shows."""
+    return "".join(ch for ch in " ".join(str(text).split()) if ch.isprintable())[:limit]
 
 
 def _round8(x: float) -> float:
@@ -129,6 +136,9 @@ class Metagraph:
     network: str = "unknown"
     source: str = "synthetic"
     name: str = ""                             # what the subnet calls itself on chain
+    # How the subnet's new alpha is split: burned, recycled, owner, validators (root included), miners. The owner decides.
+    emission_split: Optional[List[float]] = None
+    alpha_per_block: Optional[float] = None    # the new alpha that is split, per block
 
     @property
     def n(self) -> int:
@@ -194,18 +204,16 @@ class Metagraph:
         return self.params.consensus_mode == "null"
 
     def alpha_per_day(self) -> Tuple[float, float]:
-        """What the subnet pays all its miners and all its validators a day in its own token, at the emission of its last epoch.
+        """What the subnet sets aside a day, in its own token, for all its miners and for all its validators.
 
-        The chain adds incentive and dividends up and pays by share of that sum, normally half each; a block takes 12 seconds,
-        so a day has 7200. Miner incentive on the owner's hotkeys is part of the first number, although it is burned or
-        recycled. The second is split further among child keys, root and subnet stake and the validators' take, so a
-        validator's dividend share times this is not what its hotkey receives. Zero for synthetic subnets.
+        The owner decides the split, see ``emission_split``. A block takes 12 seconds, so a day has 7200. Miner incentive on the
+        owner's hotkeys is part of the first number, although it is burned or recycled. The second is split further among
+        child keys, root and subnet stake and the validators' take, so a validator's dividend share times this is not what
+        its hotkey receives. Zero if unknown: synthetic subnets, and snapshots that did not record it.
         """
-        inc, div = float(self.earned().sum()), float(self.dividends.sum())
-        if self.network == "synthetic" or inc + div <= 0:
+        if self.emission_split is None or self.alpha_per_block is None:
             return 0.0, 0.0
-        rate = float(self.emission.sum()) * 7200 / self.params.tempo / (inc + div)
-        return inc * rate, div * rate
+        return self.emission_split[4] * self.alpha_per_block * 7200, self.emission_split[3] * self.alpha_per_block * 7200
 
     def age(self) -> np.ndarray:
         """Blocks since registration."""
@@ -245,7 +253,7 @@ class Metagraph:
             d["alpha_stake"] = self.alpha_stake.tolist()
         if self.root_stake is not None:
             d["root_stake"] = self.root_stake.tolist()
-        for name in ("owner_uid", "owner_uids", "last_epoch", "pending_epoch"):
+        for name in ("owner_uid", "owner_uids", "last_epoch", "pending_epoch", "emission_split", "alpha_per_block"):
             if getattr(self, name) is not None:
                 d[name] = getattr(self, name)
         if self.bonds is not None:
@@ -268,6 +276,9 @@ class Metagraph:
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Metagraph":
         n = len(d["hotkeys"])
+        split = d.get("emission_split")
+        if split is not None and len(split) != 5:
+            raise ValueError("emission_split must have 5 parts")
         w = _dense(d["weights"], n)
         bonds = _dense(d["bonds"], n) if "bonds" in d else None
         f = lambda k: np.asarray(d[k], dtype=float)  # noqa: E731
@@ -281,7 +292,7 @@ class Metagraph:
         if d.get("version", 1) == 1 and d.get("source") == "chain":
             params = upgrade_v1_params(params)
         m = cls(
-            netuid=int(d["netuid"]), block=int(d["block"]), hotkeys=list(d["hotkeys"]),
+            netuid=int(d["netuid"]), block=int(d["block"]), hotkeys=[printable(h) for h in d["hotkeys"]],
             stake=f("stake"), incentive=f("incentive"), dividends=f("dividends"),
             emission=f("emission"), validator_trust=f("validator_trust"),
             consensus=f("consensus"),
@@ -289,14 +300,15 @@ class Metagraph:
             active=np.asarray(d["active"], dtype=bool),
             last_update=last_update,
             registered_at=np.asarray(d["registered_at"], dtype=np.int64),
-            weights=w, axons=list(d.get("axons") or [None] * n),
+            weights=w, axons=[a and printable(a) for a in d.get("axons") or [None] * n],
             alpha_stake=f("alpha_stake") if "alpha_stake" in d else None,
             root_stake=f("root_stake") if "root_stake" in d else None,
             tao_weight=float(d.get("tao_weight", 0.0)),
             bonds=bonds, owner_uid=d.get("owner_uid"), owner_uids=d.get("owner_uids"), last_epoch=d.get("last_epoch"),
             pending_epoch=d.get("pending_epoch"), mechanisms=mechs, mechanism_split=list(d.get("mechanism_split", [])),
-            params=Params(**params), network=d.get("network", "unknown"),
-            source=d.get("source", "snapshot"), name=d.get("name", ""),
+            params=Params(**params), network=printable(d.get("network", "unknown")),
+            source=d.get("source", "snapshot"), name=printable(d.get("name", ""), 40),
+            emission_split=split, alpha_per_block=d.get("alpha_per_block"),
         )
         m.validate()
         return m
@@ -314,5 +326,10 @@ def save_snapshot(m: Metagraph, path: str) -> None:
 
 def load_snapshot(path: str) -> Metagraph:
     opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rb") as fh:  # type: ignore[operator]
-        return Metagraph.from_dict(json.loads(fh.read().decode()))
+    with open(path, "rb"):
+        pass                    # a missing or unreadable file is reported as such, everything below as a bad snapshot
+    try:
+        with opener(path, "rb") as fh:  # type: ignore[operator]
+            return Metagraph.from_dict(json.loads(fh.read().decode()))
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as ex:
+        raise ValueError("%s is not a complete subnetlint snapshot (%s: %s)" % (path, type(ex).__name__, str(ex)[:120])) from ex

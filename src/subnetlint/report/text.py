@@ -92,4 +92,9 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
                           {True: "on", False: "off"}.get(p.commit_reveal, "unknown"))
                        + (", consensus %s%s" % ("Yuma3" if p.yuma3 and not m.null_consensus else p.consensus_mode.capitalize(),
                                                 ", liquid alpha" if p.liquid_alpha else "") if p.consensus_mode else ""), width - 2, initial_indent="  ", subsequent_indent="  ")
+    if m.emission_split is not None:
+        burn, recycle, owner, vals, miners = (100 * x for x in m.emission_split)
+        L += textwrap.wrap("emission: %.0f%% for miners, %.0f%% for validators, %.0f%% for the owner, %.0f%% burned or recycled%s"
+                           % (miners, vals, owner, burn + recycle, "; {:,.0f} alpha a day in all".format(7200 * m.alpha_per_block) if m.alpha_per_block else ""),
+                           width - 2, initial_indent="  ", subsequent_indent="  ")
     return "\n".join(L) + "\n"

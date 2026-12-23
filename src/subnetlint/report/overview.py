@@ -34,9 +34,14 @@ def _bar(share, note: str = "") -> str:
 
 
 def to_miners(m):
-    """Share of miner incentive that reaches miners, None if nobody has any."""
+    """Share of the subnet's emission that reaches miners: what is set aside for them, less what the owner's hotkeys get of it.
+
+    None if nobody has incentive, or if the snapshot does not say how the emission is split.
+    """
     earned = m.earned()
-    return float(earned[m.miners()].sum() / earned.sum()) if earned.sum() > 0 else None
+    if m.emission_split is None or earned.sum() <= 0:
+        return None
+    return float(m.emission_split[4] * earned[m.miners()].sum() / earned.sum())
 
 
 def _row(rep) -> str:
@@ -49,21 +54,22 @@ def _row(rep) -> str:
     top = _bar(None, "one decides (Null)") if m.null_consensus else _bar(rep.metrics.get("validator_stake_top1"), "no stake")
     return ('<details class="s" id="sn%d"><summary><span class="row"><span class="name"><b>SN%d</b> %s</span>'
             '<span class="num" data-l="Score"><b>%d</b> %s</span><span class="fnd">%s</span><span data-l="Largest validator\'s stake">%s</span>'
-            '<span data-l="Incentive that reaches miners">%s</span><span class="num" data-l="Miners earning">%d of %d</span></span></summary>%s<p class="sub f">Block %d. Same report: '
-            '<code>subnetlint scan --netuid %d --block %d</code></p></details>'
-            % (m.netuid, m.netuid, e(m.name), rep.score, rep.grade, cnt or "no findings", top, _bar(to_miners(m), "none paid"),
-               int((m.earned()[mi] > 0).sum()), len(mi), fl or '<div class="f">No findings.</div>', m.block, m.netuid, m.block))
+            '<span data-l="Emission that reaches miners">%s</span><span class="num" data-l="Miners earning">%d of %d</span></span></summary>%s<p class="sub f">Block %d. Same report: '
+            '<code>subnetlint scan --netuid %d --block %d%s</code></p></details>'
+            % (m.netuid, m.netuid, e(m.name), rep.score, rep.grade, cnt or "no findings", top, _bar(to_miners(m), "not known"),
+               int((m.earned()[mi] > 0).sum()), len(mi), fl or '<div class="f">No findings.</div>', m.block, m.netuid, m.block,
+               "" if m.network == "finney" else " --network " + e(m.network if m.network != "custom" else "URL")))
 
 
 def render_overview(reports: Sequence) -> str:
     ms = [r.metagraph for r in reports]
     yuma = [r for r in reports if not r.metagraph.null_consensus]
     whale = sum((r.metrics.get("validator_stake_top1") or 0) > 0.5 for r in yuma)
-    little = sum(x is not None and x <= 0.1 for x in map(to_miners, ms))
+    little = sum(x is not None and x < 0.041 for x in map(to_miners, ms))
     same = sum(any(f.code == "SL301" and f.severity == "high" for f in r.findings) for r in reports)
     stale = sum(any(f.code == "SL201" and f.severity == "high" for f in r.findings) for r in reports)
     tiles = [("%d of %d" % (whale, len(yuma)), "Yuma subnets where one validator holds more than half of the validator stake"),
-             ("%d of %d" % (little, len(ms)), "subnets where 10% or less of the miner incentive reaches miners"),
+             ("%d of %d" % (little, len(ms)), "subnets where miners get less than a tenth of the usual 41% of the emission"),
              ("%d of %d" % (same, len(ms)), "subnets where validators with a third or more of the stake publish near-identical weights"),
              ("%d of %d" % (stale, len(ms)), "subnets where a quarter or more of the validator stake has stopped voting")]
     used = sorted({f.code for r in reports for f in r.findings})
@@ -77,7 +83,7 @@ def render_overview(reports: Sequence) -> str:
 <div class="tiles">%s</div>
 <p class="sub">Open a subnet to see its findings. They are patterns in public data at one moment, not accusations; most have benign explanations,
 which the rules below name.</p>
-<div class="head row"><span>Subnet</span><span>Score</span><span>Findings</span><span>Largest validator's stake</span><span>Incentive that reaches miners</span><span>Miners earning</span></div>
+<div class="head row"><span>Subnet</span><span>Score</span><span>Findings</span><span>Largest validator's stake</span><span>Emission that reaches miners</span><span>Miners earning</span></div>
 %s
 <h2>Rules</h2>%s
 </main></body></html>""" % (len(ms), CSS, MORE, len(ms), e(ms[0].network), span, __version__,

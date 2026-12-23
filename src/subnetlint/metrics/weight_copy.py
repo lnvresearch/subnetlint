@@ -67,10 +67,10 @@ def check(m, cfg, prev=None):
             core = []
         s_core = float(sum(stake_share[keep[i]] for i in core))
         sev = "high" if core and s_core >= 1 / 3 else "medium" if (exact or s >= 0.2) else "low"
-        some = "" if exact or not core else ", %d of them (%.1f%%) identical" % (len(core), 100 * s_core)
+        some = "" if exact or not core else ", %d of them (%.1f%%) practically identical" % (len(core), 100 * s_core)
         f.append(Finding("SL301", sev,
                          "%d validators publish %s weights (min pairwise cosine %.4f), together %.1f%% of validator stake%s; consistent with weight copying, one entity running several hotkeys, or a shared scoring service."
-                         % (len(uids), "identical" if exact else "near-identical", mn, 100 * s, some), uids,
+                         % (len(uids), "practically identical" if exact else "similar", mn, 100 * s, some), uids,
                          dict({"min_cosine": round(mn, 5), "stake_share": round(s, 4)},
                               **({} if exact or not core else {"identical_uids": [keep[i] for i in core], "identical_stake_share": round(s_core, 4)}))))
     met["max_pairwise_cosine"] = float(np.max(sim[np.triu_indices(len(sim), 1)])) if len(sim) > 1 else 0.0

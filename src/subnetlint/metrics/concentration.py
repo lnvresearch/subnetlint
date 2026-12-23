@@ -6,6 +6,9 @@ from ..findings import Finding
 from .stats import gini, nakamoto, top_share
 
 
+MINER_SLOT = 0.41            # share of the emission that goes to miners unless the owner changes it
+
+
 def _withheld(m, v, tot, met):
     """SL104 when the owner's uids are known: what the chain burns or recycles, and what other validators keep."""
     own, earned = m.owner_uids, m.earned()
@@ -23,9 +26,28 @@ def _withheld(m, v, tot, met):
     if kept >= 0.005:
         parts.append("%.0f%% goes to other validators" % (100 * kept))
     uids = [u for u in own + others if earned[u] > 0]
-    return [Finding("SL104", "medium" if burned + kept >= 0.5 else "low", "; ".join(parts) + ".",
+    # Snapshots from before 0.4.0 are judged as they were then.
+    sev = "high" if burned + kept >= 0.9 and m.emission_split is not None else "medium" if burned + kept >= 0.5 else "low"
+    return [Finding("SL104", sev, "; ".join(parts) + ".",
                     sorted(uids, key=lambda u: -earned[u])[:8],
                     {"share": round(burned + kept, 4), "withheld": round(burned, 4)})]
+
+
+def _split(m, met):
+    """SL106: how much of the subnet's new alpha is meant for miners at all, before anybody's incentive is computed."""
+    burn, recycle, owner, vals, miners = m.emission_split
+    reach = miners * (1.0 - met.get("incentive_withheld", 0.0))
+    met.update(emission_to_miners=reach, emission_burned=burn + recycle)
+    if miners >= MINER_SLOT / 2 and burn + recycle < 0.1:
+        return []
+    daily = m.alpha_per_day()[0]
+    return [Finding("SL106", "high" if miners < MINER_SLOT / 10 else "medium" if miners < MINER_SLOT / 2 else "low",
+                    "%s of the subnet's emission is set aside for miners (standard: 41%%), %s; validators get %.0f%%, the owner %.0f%%, and "
+                    "%.0f%% is burned or recycled before anybody is paid."
+                    % ("None" if miners < 0.0005 else "%.0f%%" % (100 * miners), "about {:,.0f} alpha a day".format(daily),
+                       100 * vals, 100 * owner, 100 * (burn + recycle)), [],
+                    {"miners": round(miners, 4), "missing": round(max(0.0, 1.0 - miners / MINER_SLOT), 4), "validators": round(vals, 4),
+                     "owner": round(owner, 4), "burned": round(burn + recycle, 4)})]
 
 
 def check(m, cfg):
@@ -53,6 +75,8 @@ def check(m, cfg):
     tot = earned.sum()
     if m.owner_uids is not None:
         f += _withheld(m, v, tot, met)
+    if m.emission_split is not None:
+        f += _split(m, met)
     vshare = float(earned[v].sum() / tot) if tot > 0 else 0.0
     met["incentive_to_validators"] = vshare
     if vshare >= 0.1 and m.owner_uids is None:      # snapshots before 0.3.0 do not say which uids belong to the owner

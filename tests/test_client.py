@@ -138,6 +138,8 @@ class _Chain:
     def call(self, method, params):
         return "%s@%d" % (self.source, params[0])
 
+    hash_of = C.Client.hash_of
+
     def one(self, key, at):
         if at == "finney@10" or at == "test@10":
             raise C.RpcError("state already discarded")
@@ -154,3 +156,34 @@ def test_an_old_block_comes_from_an_archive_node(monkeypatch):
         C.pinned(_Chain(), 1001)
     with pytest.raises(ValueError, match="bad block"):
         C.pinned(_Chain(), -5)
+
+
+def test_a_node_that_leaves_values_out_is_not_believed():
+    c = C.Client("finney")
+    c.call = lambda method, params: [{"changes": [["0x01", "0x05"]]}]
+    assert c.query([b"\x01"], "0x") == [b"\x05"]
+    with pytest.raises(C.RpcError, match="left out 1 of 2"):
+        c.query([b"\x01", b"\x02"], "0x")
+    c.call = lambda method, params: None
+    with pytest.raises(C.RpcError):
+        c.query([b"\x01"], "0x")
+    for ask in (lambda: c.hash_of(5), lambda: c.number("0x")):
+        with pytest.raises(C.RpcError, match="does not know block"):
+            ask()
+
+
+def test_a_node_that_repeats_itself_does_not_hang_the_list():
+    c = C.Client("finney")
+    page = ["0x" + (b"\x00" * 32 + C.struct.pack("<H", k)).hex() for k in range(500)]
+    c.call = lambda method, params: page
+    assert c.list_netuids() == list(range(500))
+
+
+def test_garbage_from_a_node_is_an_error_of_the_node():
+    from fake_chain import FakeClient, build_storage
+    from subnetlint.sim import synthetic
+    m = synthetic(n=20, validators=4)
+    st = build_storage(m, [bytes([i + 1]) * 32 for i in range(m.n)])
+    st[C.netuid_key("Incentive", m.netuid)] = b"\xfe\xff\xff\xff"
+    with pytest.raises(C.RpcError, match="cannot be read"):
+        C.fetch_metagraph(m.netuid, client=FakeClient(st, block=m.block))

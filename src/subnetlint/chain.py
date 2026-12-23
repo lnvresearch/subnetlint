@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from .model import Mechanism, Metagraph, Params
+from .model import Mechanism, Metagraph, Params, printable
 
 ENDPOINTS = {
     "finney": "https://entrypoint-finney.opentensor.ai:443",
@@ -41,6 +41,8 @@ DEFAULTS = {
     # block 9781014, runtime 601
     "ActivityCutoffFactorMilli": "41360000", "Kappa": "ff7f", "BondsPenalty": "ffff", "BondsMovingAverage": "a0bb0d0000000000",
     "AlphaValues": "33b366e6", "AlphaSigmoidSteepness": "e803", "LiquidAlphaConsensusMode": "02", "MechanismCountCurrent": "01",
+    # block 9785384, runtime 602: nothing burned or recycled, 18% for the owner, 41% each for validators and miners
+    "SubnetEmissionWeights": "1400000000000000000000000000000000142e142e142e142ef5e8f5e8f5e8f568f6e8f5e8f5e8f568",
 }
 # Maps keyed by netuid use the Identity hasher unless listed here.
 HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox", "MechanismEmissionSplit": "twox",
@@ -201,8 +203,7 @@ def dec_name(b: Optional[bytes]) -> str:
     if not b:
         return ""
     n, p = compact(b)
-    text = " ".join(b[p:p + n].decode("utf-8", "replace").split())
-    return "".join(ch for ch in text if ch.isprintable())[:40]
+    return printable(b[p:p + n].decode("utf-8", "replace"), 40)
 
 
 def dec_axon(b: Optional[bytes]) -> Optional[str]:
@@ -224,6 +225,10 @@ def dec_axon(b: Optional[bytes]) -> Optional[str]:
 # ---------------------------------------------------------------- client ---
 class RpcError(RuntimeError):
     pass
+
+
+class UnknownSubnet(RpcError):
+    """The node works, but there is no such subnet."""
 
 
 class Client:
@@ -248,7 +253,9 @@ class Client:
         head = {"Content-Type": "application/json", "User-Agent": "subnetlint"}
         if self._proxied:
             with urllib.request.urlopen(urllib.request.Request(self.url, body, head), timeout=self.timeout) as r:
-                return r.read()
+                data = r.read()
+            self._reached = True
+            return data
         con = getattr(self._local, "con", None)
         if con is None:
             kind = http.client.HTTPSConnection if self._parts.scheme == "https" else http.client.HTTPConnection
@@ -308,18 +315,31 @@ class Client:
     # -- storage helpers (all reads pinned to one block hash) -----------------
     def head(self) -> Tuple[str, int]:
         h = self.call("chain_getFinalizedHead")
-        hdr = self.call("chain_getHeader", [h])
-        return h, int(hdr["number"], 16)
+        return h, self.number(h)
+
+    def number(self, at: str) -> int:
+        hdr = self.call("chain_getHeader", [at])
+        if not hdr:
+            raise RpcError("the node does not know block %s" % at)
+        return int(hdr["number"], 16)
+
+    def hash_of(self, block: int) -> str:
+        h = self.call("chain_getBlockHash", [block])
+        if not h:                      # without a hash, a node would answer for its latest block instead
+            raise RpcError("the node does not know block %d" % block)
+        return h
 
     def query(self, keys: Sequence[bytes], at: str, chunk: int = 300, workers: int = 3) -> List[Optional[bytes]]:
         batches = [["0x" + k.hex() for k in keys[i:i + chunk]] for i in range(0, len(keys), chunk)]
 
         def run(ks: List[str]) -> List[Optional[bytes]]:
             got: Dict[str, Optional[bytes]] = {}
-            for blk in self.call("state_queryStorageAt", [ks, at]):
+            for blk in self.call("state_queryStorageAt", [ks, at]) or []:
                 for k, v in blk["changes"]:
                     got[k] = bytes.fromhex(v[2:]) if v else None
-            return [got.get(k) for k in ks]
+            if not all(k in got for k in ks):          # a value that is not set comes as null, not as nothing
+                raise RpcError("the node left out %d of %d values" % (sum(k not in got for k in ks), len(ks)))
+            return [got[k] for k in ks]
 
         if len(batches) <= 1:
             return run(batches[0]) if batches else []
@@ -336,10 +356,10 @@ class Client:
         nets: List[int] = []
         start = None
         while True:
-            ks = self.call("state_getKeysPaged", [pre, 500, start, at] if at else [pre, 500, start])
+            ks = self.call("state_getKeysPaged", [pre, 500, start, at] if at else [pre, 500, start]) or []
             for k in ks:
                 nets.append(struct.unpack("<H", bytes.fromhex(k[2:])[-2:])[0])
-            if len(ks) < 500:
+            if len(ks) < 500 or ks[-1] == start or len(nets) > 65536:
                 break
             start = ks[-1]
         return sorted(set(nets))
@@ -365,7 +385,7 @@ def pinned(client: Client, block: Optional[int] = None) -> Tuple[Client, str, in
         return client, at, top
     if not 0 < block <= top:
         raise ValueError("block %d is not finalized yet, the latest is %d" % (block, top) if block > top else "bad block %d" % block)
-    h = client.call("chain_getBlockHash", [block])
+    h = client.hash_of(block)
     try:
         client.one(prefix("TaoWeight"), h)
     except RpcError:
@@ -373,7 +393,7 @@ def pinned(client: Client, block: Optional[int] = None) -> Tuple[Client, str, in
             raise
         client = Client("archive", timeout=client.timeout, retries=client.retries, on_wait=client.on_wait)
         client.network = "finney"            # the same chain, from a node that forgets nothing
-        h = client.call("chain_getBlockHash", [block])
+        h = client.hash_of(block)
     return client, h, block
 
 
@@ -384,21 +404,29 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     if at is None:
         c, at, block = pinned(c, block)
     else:
-        block = int(c.call("chain_getHeader", [at])["number"], 16)
+        block = c.number(at)
     if netuid == 0:
         raise ValueError("subnet 0 is the root network: it has no miners and no incentive mechanism to check")
+    try:
+        return _read(c, netuid, at, block)
+    except (struct.error, IndexError, KeyError, TypeError, ValueError, OverflowError) as ex:
+        raise RpcError("%s sent data for subnet %d that cannot be read (%s: %s)" % (c._parts.hostname, netuid, type(ex).__name__, ex)) from ex
+
+
+def _read(c: Client, netuid: int, at: str, block: int) -> Metagraph:
     nu = u16(netuid)
     items = ["SubnetworkN", "Incentive", "Dividends", "Consensus", "ValidatorTrust", "Emission", "ValidatorPermit", "Active",
              "LastUpdate", "Tempo", "ImmunityPeriod", "ActivityCutoffFactorMilli", "MinAllowedWeights", "MaxWeightsLimit",
              "WeightsSetRateLimit", "CommitRevealWeightsEnabled", "MaxAllowedUids", "Burn", "SubnetEpochConsensus", "Kappa",
              "Yuma3On", "BondsPenalty", "BondsMovingAverage", "LiquidAlphaOn", "LiquidAlphaConsensusMode", "AlphaValues",
              "AlphaSigmoidSteepness", "MechanismCountCurrent", "MechanismEmissionSplit", "SubnetOwner", "SubnetOwnerHotkey",
-             "LastEpochBlock", "PendingEpochAt", "SubnetIdentitiesV3"]
+             "LastEpochBlock", "PendingEpochAt", "SubnetIdentitiesV3", "SubnetEmissionWeights", "SubnetAlphaOutEmission",
+             "WeightsVersionKey"]
     shared = ["TaoWeight", "StakeThreshold"]
     raw0 = dict(zip(items + shared, c.query([netuid_key(i, netuid) for i in items] + [prefix(i) for i in shared], at)))
     n = dec_int(raw0["SubnetworkN"], 2)
     if n == 0:
-        raise RpcError("subnet %d does not exist or has no neurons" % netuid)
+        raise UnknownSubnet("subnet %d does not exist or has no neurons" % netuid)
 
     def fit(a: np.ndarray) -> np.ndarray:
         return a if len(a) == n else np.concatenate([a, np.zeros(n)])[:n]      # pad/trim defensively
@@ -448,13 +476,16 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     outside = sorted(set(family) - set(keybytes))
     holders = keybytes + outside
     raters = [k for k in voters if permit[uid_of[k]] or uid_of[k] == owner_uid]
+    # Null epochs leave old bonds alone, and the first Yuma epoch afterwards counts all of them, permit or not.
+    bonded = keybytes if mode == "null" else raters
 
-    def weight_rows(who: Sequence[bytes]) -> List[bytes]:
-        return [prefix(item) + u16(x) + u16(uid_of[k]) for x in ids for item in ("Weights", "Bonds") for k in who]
+    def weight_rows(who: Sequence[bytes], item: str = "Weights") -> List[bytes]:
+        return [prefix(item) + u16(x) + u16(uid_of[k]) for x in ids for k in who]
 
     got = c.query([prefix("ChildkeyThresholdSuspended") + blake2_128_concat(k) for k in family]
                   + [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + nu for k in holders]
-                  + [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + u16(0) for k in family] + weight_rows(raters), at)
+                  + [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + u16(0) for k in family]
+                  + weight_rows(raters) + weight_rows(bonded, "Bonds"), at)
     flags, got = got[:len(family)], got[len(family):]
     inert = {k for k, flag in zip(family, flags) if flag is not None and k != owner_key}
     parents = {k: [r for r in rows if r[1] not in inert] for k, rows in parents.items()}
@@ -462,6 +493,7 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     own_alpha = {k: dec_int(s, 8) / RAO for k, s in zip(holders, got)}
     own_root = {k: dec_int(s, 8) / RAO for k, s in zip(family, got[len(holders):])}
     rows = got[len(holders) + len(family):]
+    rows, bond_rows = rows[:count * len(raters)], rows[count * len(raters):]
     tao_weight = dec_int(raw0["TaoWeight"], 8) / float(2 ** 64)
     alpha = np.array([own_alpha[k] for k in keybytes])
     root = np.zeros(n)
@@ -474,12 +506,12 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     top = keybytes[int(np.argmax(stake))]
     if mode == "null" and top not in raters:           # the one validator that counts does not need a permit
         extra, old = c.query(weight_rows([top]), at), rows
-        rows = [r for j in range(2 * count) for r in old[j * len(raters):(j + 1) * len(raters)] + [extra[j]]]
+        rows = [r for j in range(count) for r in old[j * len(raters):(j + 1) * len(raters)] + [extra[j]]]
         raters = raters + [top]
 
-    def matrix(raws: Sequence[Optional[bytes]]) -> np.ndarray:
+    def matrix(who: Sequence[bytes], raws: Sequence[Optional[bytes]]) -> np.ndarray:
         mat = np.zeros((n, n))
-        for k, raw in zip(raters, raws):
+        for k, raw in zip(who, raws):
             uids, vals = dec_pairs(raw)
             ok = uids < n
             mat[uid_of[k], uids[ok]] = vals[ok]
@@ -487,13 +519,12 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
 
     mechs = []
     for k, r in enumerate(per_mech):
-        part = rows[2 * k * len(raters):]
-        W = matrix(part[:len(raters)])
+        W = matrix(raters, rows[k * len(raters):])
         W /= np.where(W.sum(1) > 0, W.sum(1), 1.0)[:, None]
         mechs.append(Mechanism(
             weights=W, last_update=fit(dec_vec(r["LastUpdate"], 8)).astype(np.int64), incentive=fit(dec_vec(r["Incentive"], 2)) / U16,
             consensus=fit(dec_vec(r["ConsensusByMechanism"], 2)) / U16 if count > 1 else consensus,
-            bonds=matrix(part[len(raters):2 * len(raters)])))
+            bonds=matrix(bonded, bond_rows[k * len(bonded):])))
     split = dec_vec(raw0["MechanismEmissionSplit"], 2) / U16
     if len(split) != count:
         split = np.full(count, 1.0 / count)            # never set: the chain splits evenly
@@ -513,9 +544,10 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
         bonds_moving_avg=p("BondsMovingAverage", 8), liquid_alpha=bool(p("LiquidAlphaOn", 1)),
         liquid_alpha_mode=LIQUID_MODES.get(p("LiquidAlphaConsensusMode", 1), "auto"),
         alpha_low=p("AlphaValues", 4) & 0xFFFF, alpha_high=p("AlphaValues", 4) >> 16,
-        alpha_steepness=p("AlphaSigmoidSteepness", 2), stake_threshold=dec_int(raw0["StakeThreshold"], 8) / RAO,
-        mechanisms=count,
+        alpha_steepness=(p("AlphaSigmoidSteepness", 2) + 32768) % 65536 - 32768, stake_threshold=dec_int(raw0["StakeThreshold"], 8) / RAO,
+        mechanisms=count, weights_version=p("WeightsVersionKey", 8),
     )
+    emission_split = [float(x) / 2.0 ** 64 for x in dec_vec(raw0["SubnetEmissionWeights"] or bytes.fromhex(DEFAULTS["SubnetEmissionWeights"]), 8)]
     first = mechs[0]
     m = Metagraph(netuid=netuid, block=block, hotkeys=hotkeys, stake=stake, incentive=first.incentive,
                   dividends=dividends, emission=emission, validator_trust=vtrust,
@@ -525,7 +557,9 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
                   owner_uid=owner_uid, owner_uids=owner_uids, last_epoch=dec_int(raw0["LastEpochBlock"], 8),
                   pending_epoch=dec_int(raw0["PendingEpochAt"], 8) or None,
                   mechanisms=mechs if count > 1 else [], mechanism_split=split.tolist() if count > 1 else [],
-                  params=params, network=c.network, source="chain", name=dec_name(raw0["SubnetIdentitiesV3"]))
+                  params=params, network=c.network, source="chain", name=dec_name(raw0["SubnetIdentitiesV3"]),
+                  emission_split=emission_split if len(emission_split) == 5 else None,
+                  alpha_per_block=dec_int(raw0["SubnetAlphaOutEmission"], 8) / RAO)
     m.validate()
     return m
 

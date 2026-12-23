@@ -60,6 +60,11 @@ _r("SL105", "Null consensus: one validator decides",
    "The subnet runs Null consensus instead of Yuma. The weights of the single highest-stake validator are used "
    "as they are, nothing clips them, and dividends follow stake whether or not a validator does any work.",
    "Confirm this is intended and tell miners who sets the weights. The owner can switch the subnet back to Yuma.")
+_r("SL106", "Little emission set aside for miners",
+   "The owner decides how each block's new alpha is split between burning, recycling, the owner, validators and miners. "
+   "Incentive only shares out the miners' part, so miners can compete for all of it and still be paid next to nothing.",
+   "Miners: compare the alpha a day with what registering and running a miner costs. Owners: if the split is on purpose, "
+   "say so where miners look; if not, set it back.")
 _r("SL201", "Stale validators",
    "A validator that has not set weights within the activity cutoff stops earning and stops counting, "
    "yet its stake may still be visible in stake-based statistics.",

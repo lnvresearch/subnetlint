@@ -18,8 +18,7 @@ from fake_chain import FakeClient, build_storage
 def subnet(netuid=7, name="", **kw):
     m = synthetic(seed=netuid, **kw)
     m.netuid, m.name, m.owner_uids, m.network = netuid, name, [], "finney"
-    m.emission = np.where(m.incentive + m.dividends > 0, 1.0, 0.0)
-    m.emission *= 295.2 / m.emission.sum()              # one epoch of 360 blocks at 0.82 alpha a block
+    m.emission_split, m.alpha_per_block = [0.0, 0.0, 0.18, 0.41, 0.41], 1.0
     return m
 
 
@@ -68,12 +67,12 @@ def test_survey_of_recorded_snapshots(tmp_path, capsys):
 
 def test_pay_in_tokens():
     m = subnet()
-    assert m.alpha_per_day() == pytest.approx((0.82 * 7200 / 2, 0.82 * 7200 / 2), rel=1e-6)
+    assert m.alpha_per_day() == pytest.approx((2952, 2952))
     uid, miner = int(m.validators()[0]), int(m.miners()[-1])
     fc = forecast(m, uid=uid, weights={miner: 1.0})
     assert fc.to_dict()["alpha_per_day"] == {"miners": 2952.0, "validators": 2952.0}
     assert "a share of about 2,952 alpha a day" in render_forecast(fc)
-    m.network = "synthetic"
+    m.emission_split = None                         # recorded before 0.4.0
     assert m.alpha_per_day() == (0.0, 0.0) and "alpha a day" not in render_forecast(forecast(m, uid=uid, weights={miner: 1.0}))
 
 
@@ -84,4 +83,4 @@ def test_burn_is_told_in_tokens():
     m.incentive[top] = 1.0
     m.incentive /= m.incentive.sum()
     f = next(f for f in lint(m).findings if f.code == "SL104")
-    assert "(about {:,.0f} alpha a day)".format(0.82 * 7200 / 2 * m.incentive[top]) in f.message
+    assert "(about {:,.0f} alpha a day)".format(2952 * m.incentive[top]) in f.message

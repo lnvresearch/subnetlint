@@ -30,16 +30,23 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 ## SL104  Incentive withheld from miners
 
-- **Trigger:** low if >=10% of miner incentive lands on the subnet owner's hotkeys or on uids that vote as validators; medium if >=50%. The message separates the two and says how much alpha a day the owner's part is, at the emission of the last epoch. The owner's hotkeys are the hotkeys of the owner coldkey plus the registered owner hotkey, the same set the chain uses to decide what to burn or recycle.
+- **Trigger:** low if >=10% of miner incentive lands on the subnet owner's hotkeys or on uids that vote as validators; medium if >=50%; high if >=90%. The message separates the two and says how much alpha a day the owner's part is, at the present emission. The owner's hotkeys are the hotkeys of the owner coldkey plus the registered owner hotkey, the same set the chain uses to decide what to burn or recycle.
 - **Why it matters:** Incentive that lands on the subnet owner's hotkeys is burned or recycled by the chain, and incentive on other validator uids stays with validators. Burning is often deliberate, but a large share means the subnet is mostly not paying the people it is meant to reward.
 - **What to do:** If you burn on purpose, publish the schedule so miners can plan. If not, check which validators weight these uids and why.
-- **Older snapshots:** the owner is not recorded, so all incentive on validator-permit uids is counted.
+- **Older snapshots:** before 0.3.0 the owner was not recorded, so all incentive on validator-permit uids is counted. Before 0.4.0 the highest severity was medium.
 
 ## SL105  Null consensus: one validator decides
 
 - **Trigger:** medium whenever `SubnetEpochConsensus` is Null. The rules about how validators relate to each other (SL101, SL103, SL202, SL204-SL206, SL301, SL302, SL601) do not apply then and are skipped; SL201 and SL203 look at the deciding validator only.
 - **Why it matters:** The subnet runs Null consensus instead of Yuma. The weights of the single highest-stake validator are used as they are, nothing clips them, and dividends follow stake whether or not a validator does any work.
 - **What to do:** Confirm this is intended and tell miners who sets the weights. The owner can switch the subnet back to Yuma.
+
+## SL106  Little emission set aside for miners
+
+- **Trigger:** the miners' part of `SubnetEmissionWeights` is less than a tenth of the usual 41% (high) or less than half of it (medium); low if it is more, but 10% or more of the emission is burned or recycled before anybody is paid.
+- **Why it matters:** The owner decides how each block's new alpha is split between burning, recycling, the owner, validators and miners. Incentive only shares out the miners' part, so miners can compete for all of it and still be paid next to nothing.
+- **What to do:** Miners: compare the alpha a day with what registering and running a miner costs. Owners: if the split is on purpose, say so where miners look; if not, set it back.
+- **Older snapshots:** the split is recorded since 0.4.0; without it the rule is silent.
 
 ## SL201  Stale validators
 
