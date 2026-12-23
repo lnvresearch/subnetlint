@@ -183,3 +183,27 @@ def test_the_summary_separates_copies_of_the_stand_in():
     assert B.within(rows) == {"forecast": 2, "without_current": 2, "no_change": 2, "of": 4}
     assert B.within([r for r in rows if r["overlap"] < B.SAME])["of"] == 3
     assert B.falls(rows) == {"happened": 2, "foreseen": 1, "false_alarms": 1}
+
+
+@pytest.mark.parametrize("silent_epochs,moves", [(2, True), (6, False)])
+def test_long_silent_validators_keep_their_weights(silent_epochs, moves):
+    """They still count until the activity cutoff, so a forecast that moved them would hide a loss of trust."""
+    m, new = agreed()
+    v = m.validators()
+    big, uid = int(np.argmax(m.stake)), int(v[-1])
+    m.params.activity_cutoff = 20 * m.params.tempo
+    m.stake[big] = 3 * m.stake[v].sum()
+    m.last_epoch, m.last_update[:] = m.block, m.block - 20
+    m.last_update[big] = m.block - silent_epochs * m.params.tempo
+    fc = forecast(m, uid=uid, weights=new, current=new)
+    assert (fc.new.validator_trust[uid] > 0.99) == moves
+    note = next(n for n in fc.notes if "of the voting stake (uid %d)" % big in n)
+    assert ("follow the market" if moves else "keep its weights") in note
+
+
+def test_updates_without_a_stand_in_are_counted(monkeypatch):
+    a, b = (load_snapshot(os.path.join(HERE, "backtest-sn101-%s.json.gz" % x)) for x in ("before", "after"))
+    every = B._updated(a, b)
+    assert len(B.compare(a, b)) == len(every)
+    a.validator_trust[:] = 0.5                                       # nobody in consensus: nobody can stand in
+    assert B.compare(a, b) == [] and B._updated(a, b) == every

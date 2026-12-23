@@ -190,3 +190,24 @@ def test_a_change_of_settings_is_summed_up(m):
     assert fc.changes == ["kappa: 0.5 -> 0.6", "yuma3: False -> True"] and d["dividends_moved"] > 0
     assert "%.1f%% of dividends move" % (100 * d["dividends_moved"]) in render_forecast(fc)
     assert any("yuma3 is what the subnet has already" in n for n in forecast(m, [("yuma3", False)]).notes)
+
+
+def test_settings_the_chain_or_the_user_cannot_mean(m):
+    with pytest.raises(ValueError, match="bad value"):
+        parse_setting("alpha_steepness=99999")                       # an i16 on chain
+    assert parse_setting("alpha_low=0.025")[1] == 1639               # the lowest value the chain takes
+    with pytest.raises(ValueError, match="twice: kappa"):
+        forecast(m, [("kappa", 1), ("kappa", 2)])
+    m.params.consensus_mode = m.params.alpha_low = m.params.alpha_high = None
+    with pytest.raises(ValueError, match="before 0.3.0"):
+        forecast(m, [("alpha_low", 20000)])
+
+
+def test_min_vtrust_has_to_mean_something(m, tmp_path, capsys):
+    p = str(tmp_path / "s.json.gz")
+    save_snapshot(m, p)
+    with pytest.raises(SystemExit) as ex:
+        main(["forecast", "--snapshot", p, "--uid", "0", "--min-vtrust", "nan"])
+    assert ex.value.code == 1
+    assert main(["forecast", "--snapshot", p, "--uid", "0", "--min-vtrust", "0.5", "--set", "consensus_mode=null"]) == 1
+    assert "Null consensus" in capsys.readouterr().err

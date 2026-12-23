@@ -84,6 +84,10 @@ def consensus_step(weights: np.ndarray, stake: np.ndarray, bonds: np.ndarray, p:
     return EpochResult(consensus, incentive, dividends, clipped.sum(1), np.floor(new * U16 + 1e-6), stake)
 
 
+TOO_OLD = ("this snapshot was recorded before 0.3.0 and has no bonds or consensus settings; "
+           "record a new one with `subnetlint snapshot`")
+
+
 class CannotSimulate(ValueError):
     """The snapshot lacks what an epoch needs."""
 
@@ -148,8 +152,7 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
                       for k in range(len(m.mechanisms))], m.mechanism_split)
     p = m.params
     if m.bonds is None or p.consensus_mode is None:
-        raise CannotSimulate("this snapshot was recorded before 0.3.0 and has no bonds or consensus settings; "
-                             "record a new one with `subnetlint snapshot`")
+        raise CannotSimulate(TOO_OLD)
     if p.consensus_mode not in ("yuma", "null"):
         raise CannotSimulate("unknown consensus mode on chain; this version of subnetlint is too old")
     block = next_epoch_block(m) if block is None else block
@@ -182,11 +185,11 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
 def step(m: Metagraph) -> Tuple[Metagraph, EpochResult]:
     """Run the next epoch: the subnet right after it, and what it paid. Regular voters keep their weights and their rhythm."""
     block = next_epoch_block(m)
-    r, passed = run_epoch(m, block, keep_voting=True), block - m.block
+    r, passed = run_epoch(m, block, keep_voting=True), block - (m.last_epoch or m.block)
 
     def voted(k: int) -> np.ndarray:            # the others' last vote stays where it is, so they reach the cutoff at some point
         one = m.mechanism(k)
-        return one.last_update + passed * regular_voters(one)
+        return np.where(regular_voters(one), np.minimum(one.last_update + passed, block), one.last_update)
 
     mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=voted(k))
              for k, (x, q) in enumerate(zip(m.mechanisms, r.mechanisms))]

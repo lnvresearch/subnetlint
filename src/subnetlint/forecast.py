@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import textwrap
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -10,7 +11,7 @@ import numpy as np
 
 from .metrics.stats import share
 from .model import Metagraph
-from .sim.epoch import U16, EpochResult, counted, next_epoch_block, regular_voters, run_epochs
+from .sim.epoch import TOO_OLD, U16, CannotSimulate, EpochResult, counted, next_epoch_block, regular_voters, run_epochs
 
 # Settings that change the arithmetic of an epoch, with the parser for each.
 _BOOL = {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}
@@ -18,6 +19,8 @@ SETTINGS = {"kappa": "share", "bonds_penalty": "share", "alpha_low": "share", "a
             "liquid_alpha": "bool", "bonds_moving_avg": "int", "alpha_steepness": "int", "activity_cutoff": "int",
             "consensus_mode": "mode"}
 MIN_ALPHA_LOW = 1639            # the runtime's lower bound, 0.025
+STEEPNESS_MAX = 32767           # stored as i16
+QUIET_EPOCHS = 3                # validators silent for longer are not expected to follow the market
 
 
 def parse_setting(text: str) -> Tuple[str, Any]:
@@ -32,12 +35,15 @@ def parse_setting(text: str) -> Tuple[str, Any]:
         if kind == "mode":
             return name, {"yuma": "yuma", "null": "null"}[val.lower()]
         num = float(val) if kind == "share" else int(val)
-        if num < 0 or (kind == "share" and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000):
+        if num < 0 or (kind == "share" and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000) or (
+                name == "alpha_steepness" and num > STEEPNESS_MAX):
             raise ValueError
     except (KeyError, ValueError):
         raise ValueError("bad value for %s: %r (%s)" % (name, val, {
             "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "int": "a whole number in range"}[kind]))
-    return name, int(num * U16) if kind == "share" else num
+    if kind != "share":
+        return name, num
+    return name, math.ceil(num * U16) if name == "alpha_low" else int(num * U16)        # 0.025 itself is allowed
 
 
 def load_weights(path: str) -> Dict[int, float]:
@@ -78,8 +84,12 @@ def _shown(name: str, value: Any) -> str:
 
 def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[Metagraph, List[str]]:
     """The subnet with these settings. Refuses what the chain would refuse, and says which ones cannot have an effect."""
-    p = replace(m.params, **dict(settings))
     names = dict(settings)
+    if len(names) < len(settings):
+        raise ValueError("--set names a setting twice: %s" % ", ".join(n for n in names if [k for k, _ in settings].count(n) > 1))
+    if names and m.params.consensus_mode is None:
+        raise CannotSimulate(TOO_OLD)
+    p = replace(m.params, **names)
     if "activity_cutoff" in names and not p.tempo <= p.activity_cutoff <= 50 * p.tempo:
         raise ValueError("activity_cutoff=%d: the chain allows 1 to 50 epochs, here %d to %d blocks" % (p.activity_cutoff, p.tempo, 50 * p.tempo))
     if ("alpha_low" in names or "alpha_high" in names) and not MIN_ALPHA_LOW <= p.alpha_low <= p.alpha_high:
@@ -165,8 +175,8 @@ def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Op
     are compared with everyone else's old ones, and a perfectly good update looks like a loss of trust.
 
     Some may have voted more recently than ``uid`` and be part of the way there already. How far is read off their weights
-    (the projection on the move), and only the rest is added. Validators that will be past the activity cutoff at the next
-    epoch stay as they are.
+    (the projection on the move), and only the rest is added. Validators that have not voted for more than ``QUIET_EPOCHS``
+    epochs, or will be past the activity cutoff at the next one, stay as they are.
     """
     if m.mechanisms:
         k = pick_mechanism(m, mechanism)
@@ -178,7 +188,8 @@ def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Op
         return m, ["uid %d has no weights on chain, so how far scores have moved since the others voted is unknown" % uid]
     now, _ = with_weights(m, uid, current)
     regular = regular_voters(m)
-    voting = m.weights.any(axis=1) & (regular | (m.last_update + m.params.activity_cutoff >= next_epoch_block(m)))
+    counts = m.weights.any(axis=1) & (regular | (m.last_update + m.params.activity_cutoff >= next_epoch_block(m)))
+    voting = counts & (regular | (m.block - m.last_update <= QUIET_EPOCHS * max(m.params.tempo, m.params.weights_rate_limit)))
     W, lu = m.weights.copy(), m.last_update.copy()
     move = now.weights[uid] - m.weights[uid]
     done = np.clip((W[voting] - m.weights[uid]) @ move / max(float(move @ move), 1e-30), 0.0, 1.0)
@@ -186,7 +197,15 @@ def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Op
     total = moved.sum(axis=1, keepdims=True)
     W[voting] = np.where(total > 0, moved / np.where(total > 0, total, 1.0), W[voting])
     lu[voting & regular] = now.last_update[uid]
-    return replace(m, weights=W, last_update=lu), []
+    notes, held = [], m.stake * m.validator_permit * counts
+    for who, epochs, then in ((counts & ~voting, QUIET_EPOCHS, "is assumed to keep its weights"),
+                              (voting & ~regular, 1, "is assumed to follow the market all the same")):
+        who = np.flatnonzero(who & (held > 0))
+        part = held[who].sum() / max(held.sum(), 1e-30)
+        if part >= 0.05:
+            notes.append("%.0f%% of the voting stake (uid %s) has not voted for more than %d epoch%s and %s" % (
+                100 * part, ", ".join(map(str, who[np.argsort(-held[who])][:8])), epochs, "s" * (epochs > 1), then))
+    return replace(m, weights=W, last_update=lu), notes
 
 
 @dataclass

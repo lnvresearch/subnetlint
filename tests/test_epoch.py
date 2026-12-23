@@ -201,3 +201,15 @@ def test_forecast_expects_regular_voters_to_vote_again():
     m.last_update[v[0]] = m.block - 2 * m.params.tempo         # skipped an epoch already: it is about to fall silent
     r = run_epochs(m, 1)
     assert r.active_stake[v[0]] == 0 and (r.active_stake[v[1:]] > 0).all()
+
+
+def test_a_look_ahead_from_the_middle_of_an_epoch_keeps_regular_voters():
+    """Someone who votes once an epoch and has not voted yet in this one is late only on paper."""
+    m = synthetic(seed=3)
+    m.params.weights_rate_limit = 100
+    v = m.validators()
+    m.last_epoch = m.block - 200                                    # 200 blocks into an epoch of 360
+    m.last_update[v] = m.last_epoch - 5
+    m.last_update[v[1]] = m.block - 1
+    r = run_epochs(m, 50)
+    assert (r.active_stake[v] > 0).all()

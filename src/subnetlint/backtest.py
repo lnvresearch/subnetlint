@@ -40,17 +40,25 @@ def cannot_compare(before: Metagraph, after: Metagraph) -> str:
     return ""
 
 
+def _updated(before: Metagraph, after: Metagraph) -> List[int]:
+    """Validators that changed their weights between the two states."""
+    return [int(u) for u in after.raters()
+            if before.hotkeys[u] == after.hotkeys[u] and before.validator_permit[u] and before.weights[u].any()
+            and after.weights[u].any() and np.abs(before.weights[u] - after.weights[u]).sum() / 2 >= MOVED]
+
+
 def compare(before: Metagraph, after: Metagraph, hidden: int = 0) -> List[Dict[str, Any]]:
-    """Forecast every weight update between two epochs of the same subnet, with ``hidden`` more epochs in between."""
+    """Forecast the weight updates between two epochs of the same subnet, with ``hidden`` more epochs in between.
+
+    An update is left out if no other validator can stand in: none in consensus changed its weights as well.
+    """
     if cannot_compare(before, after):
         return []
     then = before
     for _ in range(hidden):             # until they are revealed, the old weights count
         then, _ = step(then)
     stakes = share(after.stake * after.validator_permit)
-    updated = [int(u) for u in after.raters()
-               if before.hotkeys[u] == after.hotkeys[u] and before.validator_permit[u] and before.weights[u].any()
-               and after.weights[u].any() and np.abs(before.weights[u] - after.weights[u]).sum() / 2 >= MOVED]
+    updated = _updated(before, after)
     out = []
     for u in updated:
         others = [v for v in updated if v != u and before.validator_trust[v] >= 0.9]
@@ -93,14 +101,17 @@ def backtest(netuid: int, epochs: int = 3, block: Optional[int] = None, client: 
         if i == 0 and states[0].null_consensus:
             raise ValueError("subnet %d runs Null consensus: one validator decides, and there is no trust to forecast" % netuid)
         c, at, _ = pinned(c, last - 1)
-    rows, skipped = [], []
+    rows, skipped, changed = [], [], 0
     for i in range(epochs):
         why = cannot_compare(states[i + 1 + hidden], states[i])
         if why:
             skipped.append({"epoch_block": states[i].block, "reason": why})
+        else:
+            changed += len(_updated(states[i + 1 + hidden], states[i]))
         rows += compare(states[i + 1 + hidden], states[i], hidden)
     return {"tool": "subnetlint", "kind": "backtest", "netuid": netuid, "name": states[0].name, "network": states[0].network,
             "epoch_blocks": [m.block for m in states[:epochs]], "epochs_ahead": 1 + hidden, "updates": rows, "skipped": skipped,
+            "without_stand_in": changed - len(rows),
             "trust_within_0.05": within(rows), "trust_within_0.05_own_weights": within([r for r in rows if r["overlap"] < SAME]),
             "falls": falls(rows)}
 
@@ -128,6 +139,9 @@ def render_backtest(d: Dict[str, Any]) -> str:
         d["epoch_blocks"][0], ahead, "s" * (ahead != 1))]
     rows = d["updates"]
     skipped = ["epoch at block %d left out: %s" % (s["epoch_block"], s["reason"]) for s in d["skipped"]]
+    if d["without_stand_in"]:
+        skipped.append("%d more update%s left out: no other validator in consensus changed its weights for that epoch, so none could stand in"
+                       % (d["without_stand_in"], "s" * (d["without_stand_in"] != 1)))
     if not rows:
         return "\n".join(L + skipped + ["Nothing to compare: no validator updated its weights while another one in consensus did too."]) + "\n"
 
