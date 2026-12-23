@@ -10,7 +10,7 @@ Not modelled: the mask for miners registered after a still-hidden weight commit.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -176,15 +176,20 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
     return consensus_step(W, share(stake), bonds, p, m.consensus)
 
 
+def step(m: Metagraph) -> Tuple[Metagraph, EpochResult]:
+    """Run the next epoch: the subnet right after it, and what it paid. Everyone keeps their weights and their rhythm."""
+    block = next_epoch_block(m)
+    r, passed = run_epoch(m, block, keep_voting=True), block - m.block
+    mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=x.last_update + passed)
+             for x, q in zip(m.mechanisms, r.mechanisms)]
+    return replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, pending_epoch=None, block=block,
+                   last_update=m.last_update + passed, mechanisms=mechs), r
+
+
 def run_epochs(m: Metagraph, epochs: int = 1) -> EpochResult:
     """The last of ``epochs`` consecutive epochs, with everyone repeating their current weights on their current schedule."""
     if epochs < 1:
         raise ValueError("epochs must be at least 1")
-    for i in range(epochs):
-        block = next_epoch_block(m)
-        r, passed = run_epoch(m, block, keep_voting=True), block - m.block
-        mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=x.last_update + passed)
-                 for x, q in zip(m.mechanisms, r.mechanisms)]
-        m = replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, pending_epoch=None, block=block,
-                    last_update=m.last_update + passed, mechanisms=mechs)
+    for _ in range(epochs):
+        m, r = step(m)
     return r

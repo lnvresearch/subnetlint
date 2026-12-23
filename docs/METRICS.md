@@ -4,6 +4,10 @@ Every finding has a stable code. `subnetlint explain SL302` prints the same text
 
 Stake means effective consensus stake, computed like the runtime does: subnet alpha (`TotalHotkeyAlpha(hotkey, netuid)`) plus `TaoWeight` times root-network TAO (`TotalHotkeyAlpha(hotkey, 0)`), each after subtracting what the hotkey delegates to child keys and adding what parent keys delegate to it.
 
+**Who counts as a miner.** The chain gives a validator permit to the uids with the most stake, whatever they do. A uid with a permit that earns incentive and has not set weights since it registered is a miner that happens to hold stake, and the rules treat it as one. A uid with a permit that never set weights and earns nothing is a silent validator (SL203). The subnet owner's own uids are never counted as miners.
+
+**Several mechanisms.** A subnet can split its emission over several incentive mechanisms, each with its own weights. Rules about weights and voting (SL201 to SL203, SL206, SL301, SL302) check every mechanism that gets emission; the message starts with "Mechanism K:" and `data.mechanism` holds the number. Rules about incentive use the sum over all mechanisms, as the chain pays it. The same rule firing for two mechanisms costs points once.
+
 Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data the new behaviour needs and are still judged the old way, so that archived reports can be reproduced; this is noted where it applies. The health score is 100 minus 12 per high, 5 per medium and 2 per low finding (floor 0).
 
 ## SL101  Validator stake concentration
@@ -26,7 +30,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 ## SL104  Incentive withheld from miners
 
-- **Trigger:** low if >=10% of miner incentive lands on the subnet owner's hotkeys or on validator-permit uids; medium if >=50%. The message separates the two. The owner's hotkeys are the hotkeys of the owner coldkey plus the registered owner hotkey, the same set the chain uses to decide what to burn or recycle.
+- **Trigger:** low if >=10% of miner incentive lands on the subnet owner's hotkeys or on uids that vote as validators; medium if >=50%. The message separates the two and says how much alpha a day the owner's part is, at the emission of the last epoch. The owner's hotkeys are the hotkeys of the owner coldkey plus the registered owner hotkey, the same set the chain uses to decide what to burn or recycle.
 - **Why it matters:** Incentive that lands on the subnet owner's hotkeys is burned or recycled by the chain, and incentive on other validator uids stays with validators. Burning is often deliberate, but a large share means the subnet is mostly not paying the people it is meant to reward.
 - **What to do:** If you burn on purpose, publish the schedule so miners can plan. If not, check which validators weight these uids and why.
 - **Older snapshots:** the owner is not recorded, so all incentive on validator-permit uids is counted.
@@ -51,7 +55,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 ## SL203  Validator permit without weights
 
-- **Trigger:** permit + stake + no weights. medium if >=5% of stake.
+- **Trigger:** permit + stake + no weights, or no vote since registration, and no incentive either (that would be a miner). medium if >=5% of stake.
 - **Why it matters:** A permitted validator with stake but no weights set contributes nothing to consensus.
 - **What to do:** Verify the validator team is running the validator and that weight-setting is not failing silently.
 
@@ -75,7 +79,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 ## SL301  Near-identical validator weights
 
-- **Trigger:** clusters of validators with pairwise cosine similarity >= 0.98 over their weight vectors (vectors with fewer than 3 non-zero entries are ignored). high if the cluster is identical (>=0.999) and holds >=1/3 of stake; medium if identical or >=20% of stake; else low.
+- **Trigger:** clusters of validators with pairwise cosine similarity >= 0.98 over their weight vectors (vectors with fewer than 3 non-zero entries are ignored). high if validators with >=1/3 of stake are identical, meaning every pair of them is >=0.999 alike; medium if the whole cluster is identical or holds >=20% of stake; else low. If only part of the cluster is identical, the message says how many and `data.identical_uids` lists them.
 - **Why it matters:** Distinct validators publishing (almost) the same weight vector is the signature of weight copying or of several hotkeys run by one entity; either way independent scoring is reduced.
 - **What to do:** Enable commit-reveal, add per-validator randomised probes, and compare who runs the cluster's hotkeys.
 
@@ -163,8 +167,9 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 - **Why it matters:** No permitted validators, or no weights anywhere, so none of the weight checks can run.
 - **What to do:** Confirm the netuid and network.
 
-## SL702  Only the first mechanism was analysed
+## SL702  More than one mechanism
 
-- **Trigger:** info when the subnet has more than one mechanism.
-- **Why it matters:** The subnet splits its emission over several mechanisms, each with its own weights. subnetlint reads the first.
-- **What to do:** Read incentive and weight findings as statements about mechanism 0 only.
+- **Trigger:** info when the subnet has more than one mechanism. The message lists the emission split.
+- **Why it matters:** The subnet splits its emission over several mechanisms, each with its own weights and bonds. Findings about weights name the mechanism, incentive is added up by the split, and a mechanism that gets no emission is not judged.
+- **What to do:** Informational. Check that the split is the one you want, and that validators set weights in every mechanism that pays.
+- **Older snapshots:** those from before 0.4.0 hold mechanism 0 only, and the finding says so.

@@ -1,0 +1,4 @@
+include CHANGELOG.md action.yml
+recursive-include tests *.py *.json *.json.gz
+recursive-include docs *.md *.csv
+recursive-include examples *

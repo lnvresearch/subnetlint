@@ -44,7 +44,7 @@ DEFAULTS = {
 }
 # Maps keyed by netuid use the Identity hasher unless listed here.
 HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox", "MechanismEmissionSplit": "twox",
-           "SubnetIdentitiesV3": "blake"}
+           "SubnetIdentitiesV3": "blake", "RevealPeriodEpochs": "twox"}
 MECHANISM_STRIDE = 4096     # mechanism k of subnet n is stored under n + k * 4096
 RAO = 1e9
 PALLET = "SubtensorModule"

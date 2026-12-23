@@ -10,6 +10,7 @@ import sys
 from typing import List, Optional
 
 from . import __version__, ans104, archive
+from .backtest import backtest, render_backtest
 from .chain import Client, RpcError, fetch_metagraph
 from .findings import RULES, SEVERITIES
 from .forecast import find_uid, forecast, load_weights, parse_setting, render_forecast
@@ -150,15 +151,24 @@ def cmd_forecast(args) -> int:
         raise ValueError("--min-vtrust needs --uid")
     if weights is not None and args.uid is None:
         raise ValueError("say whose weights these are: --uid UID or hotkey")
+    if args.current and weights is None:
+        raise ValueError("--current says what --weights are compared with: give both")
+    current = load_weights(args.current) if args.current else None
     if args.mechanism is not None and weights is None:
         raise ValueError("--mechanism says which mechanism --weights are for: give both")
     m = _load(args)
     uid = find_uid(m, args.uid) if args.uid is not None else None
-    fc = forecast(m, settings, uid, weights, args.epochs, args.mechanism)
+    fc = forecast(m, settings, uid, weights, args.epochs, args.mechanism, current)
     _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
     if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
         print("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust), file=sys.stderr)
         return 2
+    return 0
+
+
+def cmd_backtest(args) -> int:
+    d = backtest(args.netuid, args.epochs, args.block, _client(args), _say if sys.stderr.isatty() else None)
+    _emit(json.dumps(d, indent=2) + "\n" if args.format == "json" else render_backtest(d), args.out)
     return 0
 
 
@@ -253,6 +263,7 @@ def build_parser() -> argparse.ArgumentParser:
                                    "compute it again with that change and show the difference. Nothing is sent to the chain.")
     s.add_argument("--netuid", type=int)
     s.add_argument("--snapshot", help="use a recorded snapshot (0.3.0 or later) instead of the chain")
+    s.add_argument("--current", metavar="FILE", help="what your current code would set now; --weights are compared with that")
     s.add_argument("--uid", help="validator uid or hotkey the weights belong to")
     s.add_argument("--weights", metavar="FILE", help='JSON: {"uids": [...], "weights": [...]} or {"uid": weight, ...}')
     s.add_argument("--mechanism", type=int, metavar="K", help="mechanism the weights are for, if several of them pay")
@@ -262,6 +273,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--format", choices=["text", "json"], default="text")
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_forecast)
+
+    s = sub.add_parser("backtest", parents=[net, past], help="compare forecasts of past weight updates with what happened")
+    s.add_argument("--netuid", type=int, required=True)
+    s.add_argument("--epochs", type=int, default=3, help="how many past epochs to check (default 3)")
+    s.add_argument("--format", choices=["text", "json"], default="text")
+    s.add_argument("-o", "--out")
+    s.set_defaults(fn=cmd_backtest)
 
     s = sub.add_parser("replay", parents=[net], help="check the epoch model against a real epoch")
     s.add_argument("snapshot", nargs="?", help="recorded snapshot (offline, approximate)")

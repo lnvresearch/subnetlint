@@ -13,7 +13,7 @@
                                    v                                          v
                               lint.Report  <----------------------------- pytest plugin / testing.py
                           /        |         \
-                   report/text  report/json  report/html
+                   report/text  report/json  report/html (one subnet), report/overview (all of them)
                                    |
                                   cli.py  (scan, forecast, snapshot, list, survey, sim, replay, explain, archive)
 ```
@@ -28,10 +28,15 @@ numpy, the package installs on a bare Python 3.9 box, and the tool can never sig
 material and issues no extrinsics.
 
 **One consistent block.** All reads for a scan are pinned to the same finalized block hash, so a metagraph is a coherent
-snapshot even while the chain moves.
+snapshot even while the chain moves. `--block N` pins an earlier one; if the node has discarded that state, it is read from
+the public archive node.
+
+**Few round trips, and patient ones.** One connection is kept open and storage is read in batches, so most subnets take a few
+seconds. A busy node (HTTP 429 or an RPC rate limit) is asked again after the time it names; a wrong address fails at once.
 
 **Snapshots are first class.** `subnetlint snapshot` writes a compact file (about 14 KB for a typical 256-neuron subnet, more where many weights are set).
-Since version 3 it also holds bonds and consensus settings, so `forecast` works offline on a snapshot.
+Since version 3 it also holds bonds and consensus settings, so `forecast` works offline on a snapshot. Version 4 adds the
+other mechanisms of subnets that have several. Older files still load and are judged as they were then.
 Snapshots make tests deterministic, let CI lint a recorded state, and enable two-snapshot analyses such as lagged weight
 copying (`--previous`).
 
@@ -53,9 +58,11 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 | stake | `TotalHotkeyAlpha(hotkey, netuid)` (alpha), `TotalHotkeyAlpha(hotkey, 0)` (root TAO, validators only), `TaoWeight`, `ParentKeys`, `ChildKeys`, `ChildkeyThresholdSuspended`, `StakeThreshold` |
 | owner's hotkeys | `SubnetOwner`, `SubnetOwnerHotkey`, `OwnedHotkeys` |
 | weights, bonds | `Weights(netuid, uid)` as `Vec<(u16, u16)>`, normalised; `Bonds(netuid, uid)`, raw |
+| further mechanisms | the same maps and `LastUpdate`, `Incentive`, `ConsensusByMechanism` under `netuid + 4096 x mechanism`; `MechanismCountCurrent`, `MechanismEmissionSplit` |
+| name | first field of `SubnetIdentitiesV3`, control characters removed |
 | endpoints | `Axons(netuid, hotkey)` |
-| hyperparameters | `Tempo`, `LastEpochBlock`, `ImmunityPeriod`, `ActivityCutoffFactorMilli`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn` |
-| consensus settings | `SubnetEpochConsensus`, `Kappa`, `Yuma3On`, `BondsPenalty`, `BondsMovingAverage`, `LiquidAlphaOn`, `LiquidAlphaConsensusMode`, `AlphaValues`, `AlphaSigmoidSteepness`, `MechanismCountCurrent` |
+| hyperparameters | `Tempo`, `LastEpochBlock`, `PendingEpochAt`, `ImmunityPeriod`, `ActivityCutoffFactorMilli`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn` |
+| consensus settings | `SubnetEpochConsensus`, `Kappa`, `Yuma3On`, `BondsPenalty`, `BondsMovingAverage`, `LiquidAlphaOn`, `LiquidAlphaConsensusMode`, `AlphaValues`, `AlphaSigmoidSteepness` |
 
 Subnet ids come from the keys of `NetworksAdded`. Weights of every permitted validator are fetched in one pass;
 nothing else on a subnet is touched.
@@ -73,7 +80,13 @@ nothing else on a subnet is touched.
    bonds and incentive.
 5. Under Null consensus skip all of that: incentive is the top validator's row, dividends are stake.
 
-Not modelled: mechanisms above 0, and the mask for miners that registered after a weight commit that is still hidden.
+6. With several mechanisms, do this for each and blend the stored values by emission split, rounding down after every
+   addition as the runtime does.
+
+A forecast adds one assumption: validators that voted within the last epoch vote again in time, with the weights they have now.
+Those that already skipped an epoch keep ageing towards the activity cutoff.
+
+Not modelled: the mask for miners that registered after a weight commit that is still hidden.
 
 `subnetlint replay --netuid N` is the check: it reads the state one block before the subnet's last epoch, recomputes the
 epoch, and compares every uid with what the chain stored. `tests/test_epoch.py` does the same offline on recorded epochs.

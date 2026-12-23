@@ -125,6 +125,31 @@ def with_weights(m: Metagraph, uid: int, weights: Dict[int, float], mechanism: O
     return replace(m, weights=W, last_update=lu), notes
 
 
+def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Optional[int] = None) -> Tuple[Metagraph, List[str]]:
+    """The subnet as if every voting validator's weights had moved the way ``uid``'s own scoring has moved.
+
+    What is on chain is up to two epochs old, and scores have moved since, for everybody. ``current`` is what the code
+    that ``uid`` runs today would submit now; the difference to its weights on chain is the move. Without this, new weights
+    are compared with everyone else's old ones, and a perfectly good update looks like a loss of trust.
+    """
+    if m.mechanisms:
+        k = pick_mechanism(m, mechanism)
+        one, notes = move_market(m.mechanism(k), uid, current)
+        mechs = list(m.mechanisms)
+        mechs[k] = replace(mechs[k], weights=one.weights, last_update=one.last_update)
+        return replace(m, mechanisms=mechs, **(dict(weights=one.weights, last_update=one.last_update) if k == 0 else {})), notes
+    if not m.weights[uid].any():
+        return m, ["uid %d has no weights on chain, so how far scores have moved since the others voted is unknown" % uid]
+    now, _ = with_weights(m, uid, current)
+    voting = m.weights.any(axis=1) & (m.last_update + m.params.activity_cutoff >= m.block)
+    W, lu = m.weights.copy(), m.last_update.copy()
+    moved = np.maximum(W[voting] + now.weights[uid] - m.weights[uid], 0.0)
+    total = moved.sum(axis=1, keepdims=True)
+    W[voting] = np.where(total > 0, moved / np.where(total > 0, total, 1.0), W[voting])
+    lu[voting] = now.last_update[uid]
+    return replace(m, weights=W, last_update=lu), []
+
+
 @dataclass
 class Forecast:
     metagraph: Metagraph
@@ -179,20 +204,37 @@ def _validators(m: Metagraph) -> List[int]:
 
 
 def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Optional[int] = None,
-             weights: Optional[Dict[int, float]] = None, epochs: int = 1, mechanism: Optional[int] = None) -> Forecast:
+             weights: Optional[Dict[int, float]] = None, epochs: int = 1, mechanism: Optional[int] = None,
+             current: Optional[Dict[int, float]] = None) -> Forecast:
     """Compute the next epoch as things stand, and again with the given settings and/or ``uid``'s new weights.
 
     Bonds build up slowly, so a change needs several ``epochs`` to show its full effect on dividends. ``mechanism`` says
-    which one the weights are for if the subnet has several.
+    which one the weights are for if the subnet has several. ``current`` is what the code ``uid`` runs today would submit
+    now; the new weights are then compared with that, see ``move_market``.
     """
-    base, changes, notes, cur, row, k = run_epochs(m, epochs), [], [], m, None, 0
+    changes: List[str] = []
+    notes: List[str] = []
+    row, k, start = None, 0, m
+    if current is not None:
+        if uid is None or weights is None:
+            raise ValueError("current weights are what the new ones are compared with: give weights and uid too")
+        k = pick_mechanism(m, mechanism)
+        start, more = move_market(m, uid, current, k)
+        start, _ = with_weights(start, uid, current, k)
+        notes += more
+    base, cur = run_epochs(start, epochs), start
     if weights is not None:
         if uid is None:
             raise ValueError("say whose weights these are: --uid UID or hotkey")
         k = pick_mechanism(m, mechanism)
-        cur, notes = with_weights(m, uid, weights, k)
-        changes.append("uid %d sets %d weights%s" % (uid, sum(w > 0 for w in weights.values()),
-                                                     " in mechanism %d" % k if m.mechanisms else ""))
+        cur, _ = with_weights(start, uid, weights, k)
+        notes += with_weights(m, uid, weights, k)[1]
+        changes.append("uid %d sets %d weights%s%s" % (uid, sum(w > 0 for w in weights.values()),
+                                                       " in mechanism %d" % k if m.mechanisms else "",
+                                                       " instead of what its current code would set now" if current is not None else ""))
+        if current is None and not m.null_consensus:
+            notes.append("the other validators' weights are the ones on chain. If scores have moved since, this looks worse than it will "
+                         "be; --current FILE (what your current code would set now) corrects for that")
         row = counted(cur.mechanism(k), uid)
     if settings:
         cur = replace(cur, params=replace(cur.params, **dict(settings)))
