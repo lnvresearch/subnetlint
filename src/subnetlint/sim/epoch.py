@@ -4,13 +4,13 @@ Follows ``epoch_mechanism`` in the public subtensor runtime: activity and permit
 masks, stake-weighted median clipping at kappa, bonds with an exponential moving average, both bond algorithms (classic
 and Yuma3), liquid alpha, the bonds penalty, and Null consensus. The chain uses fixed-point numbers and this uses
 floats, so results can differ in the last stored digit; ``subnetlint replay --netuid N`` measures the difference on a
-real epoch. Not modelled: mechanisms above 0 (the chain blends dividends, trust and consensus over all of them), and the
-mask for miners registered after a still-hidden weight commit.
+real epoch. A subnet with several mechanisms runs one epoch per mechanism and blends them by its emission split.
+Not modelled: the mask for miners registered after a still-hidden weight commit.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from typing import Optional
+from dataclasses import dataclass, field, replace
+from typing import List, Optional, Sequence
 
 import numpy as np
 
@@ -28,6 +28,7 @@ class EpochResult:
     validator_trust: np.ndarray
     bonds: np.ndarray            # raw 0..65535, as the chain would store them
     active_stake: np.ndarray     # share of stake that voted
+    mechanisms: List["EpochResult"] = field(default_factory=list)      # each one's own result, if there are several
 
 
 def col_normalize(m: np.ndarray) -> np.ndarray:
@@ -87,11 +88,33 @@ class CannotSimulate(ValueError):
 
 
 def next_epoch_block(m: Metagraph) -> int:
-    return max(m.block + 1, (m.last_epoch or m.block) + m.params.tempo)
+    due = (m.last_epoch or m.block) + m.params.tempo
+    return max(m.block + 1, min(due, m.pending_epoch) if m.pending_epoch else due)
+
+
+def blend(parts: Sequence[EpochResult], split: Sequence[float]) -> EpochResult:
+    """Combine mechanisms like the runtime: stored u16 values, weighted, rounded down after every addition.
+
+    The runtime derives each weight from the emission a mechanism got, which was rounded down, with the remainder given to
+    mechanism 0. So a product that should be a whole number falls just short of it, except for mechanism 0.
+    """
+    def mix(name: str) -> np.ndarray:
+        acc = np.zeros(len(parts[0].incentive))
+        for k, (r, s) in enumerate(zip(parts, split)):
+            acc = np.floor(np.maximum(0.0, acc + np.floor(getattr(r, name) * U16 + 1e-6) * s + (-1e-6 if k and s < 1 else 1e-6)))
+        return acc / U16
+
+    return EpochResult(
+        consensus=mix("consensus"), incentive=np.sum([s * r.incentive for r, s in zip(parts, split)], axis=0),
+        dividends=mix("dividends"), validator_trust=mix("validator_trust"), bonds=parts[0].bonds,
+        active_stake=np.sum([s * r.active_stake for r, s in zip(parts, split)], axis=0), mechanisms=list(parts))
 
 
 def run_epoch(m: Metagraph, block: Optional[int] = None) -> EpochResult:
     """What the epoch at ``block`` (default: the next one) pays, if nothing else changes on chain first."""
+    if m.mechanisms:
+        return blend([run_epoch(m.mechanism(k), next_epoch_block(m) if block is None else block)
+                      for k in range(len(m.mechanisms))], m.mechanism_split)
     p = m.params
     if m.bonds is None or p.consensus_mode is None:
         raise CannotSimulate("this snapshot was recorded before 0.3.0 and has no bonds or consensus settings; "
@@ -133,7 +156,9 @@ def run_epochs(m: Metagraph, epochs: int = 1) -> EpochResult:
         raise ValueError("epochs must be at least 1")
     for i in range(epochs):
         block = next_epoch_block(m)
-        r = run_epoch(m, block)
-        m = replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, block=block,
-                    last_update=m.last_update + (block - m.block))
+        r, passed = run_epoch(m, block), block - m.block
+        mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=x.last_update + passed)
+                 for x, q in zip(m.mechanisms, r.mechanisms)]
+        m = replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, pending_epoch=None, block=block,
+                    last_update=m.last_update + passed, mechanisms=mechs)
     return r

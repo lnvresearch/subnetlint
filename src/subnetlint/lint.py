@@ -49,6 +49,7 @@ class Report:
             "grade": self.grade, "counts": {s: self.count(s) for s in ("high", "medium", "low", "info")},
             "metrics": {k: (round(v, 5) if isinstance(v, float) else v) for k, v in self.metrics.items()},
             "params": m.params.__dict__,
+            **({"mechanism_split": [round(s, 6) for s in m.mechanism_split]} if m.mechanisms else {}),
             "findings": [dict(f.to_dict(), hotkeys=[m.hotkeys[u] for u in f.uids],
                               **({} if self.baseline is None else {"new": f in self.new_findings()}))
                          for f in sorted(self.findings, key=lambda f: (-sev_rank(f.severity), f.code))],
@@ -61,6 +62,7 @@ class Report:
     def _known(self, f: Finding) -> bool:
         keys = {self.metagraph.hotkeys[u] for u in f.uids}
         return any(b["code"] == f.code and sev_rank(b["severity"]) >= sev_rank(f.severity)
+                   and (b.get("data") or {}).get("mechanism") == f.data.get("mechanism")
                    and (f.code not in PER_GROUP or keys & set(b.get("hotkeys", [])))
                    for b in self.baseline or [])
 
@@ -87,28 +89,42 @@ def lint(m: Metagraph, prev: Optional[Metagraph] = None, config: Optional[Config
     m.validate()
     findings: List[Finding] = []
     metrics: Dict[str, Any] = {"neurons": m.n, "validators": int(m.validator_permit.sum())}
-    v = m.validators()
-    if (m.params.mechanisms or 1) > 1:
+
+    def add(result, mechanism: Optional[int] = None) -> None:
+        f, met = result
+        for x in f if mechanism is not None else ():
+            x.message, x.data = "Mechanism %d: %s" % (mechanism, x.message), dict(x.data, mechanism=mechanism)
+        findings.extend(f)
+        for key, val in met.items():
+            metrics[key if mechanism is None else "mechanism_%d_%s" % (mechanism, key)] = val
+
+    if m.mechanisms:
+        findings.append(Finding("SL702", "info", "The subnet runs %d mechanisms and splits its emission over them: %s."
+                                % (len(m.mechanisms), ", ".join("%d gets %.4g%%" % (k, 100 * s) for k, s in enumerate(m.mechanism_split))),
+                                [], {"split": [round(s, 4) for s in m.mechanism_split]}))
+    elif (m.params.mechanisms or 1) > 1:           # a 0.3.0 snapshot, which has the data of the first only
         findings.append(Finding("SL702", "info", "The subnet has %d mechanisms; incentive and weight checks cover the first."
                                 % m.params.mechanisms, [], {}))
-    if not m.null_consensus and (len(v) == 0 or m.weights[v].sum() == 0):
+    v, null = m.validators(), m.null_consensus
+    paying = [(k if m.mechanisms else None, m.mechanism(k)) for k in m.paying()]
+    if not null and (len(v) == 0 or not any(x.weights[v].any() for _, x in paying)):
         findings.append(Finding("SL701", "high", "No permitted validator has set any weights.", [], {}))
     else:
-        for mod in (concentration, validators):
-            f, met = mod.check(m, cfg)
-            findings += f
-            metrics.update(met)
-        if not m.null_consensus:       # copying pays nothing when only one validator counts
-            f, met = weight_copy.check(m, cfg, prev)
-            findings += f
-            metrics.update(met)
-    f, met = miners.check(m, cfg)
-    findings += f
-    metrics.update(met)
+        add(concentration.check(m, cfg))
+        for k, x in paying:
+            add(validators.check(x, cfg), k)
+        add(validators.check_results(m, cfg))
+        for k, x in paying if not null else ():        # copying pays nothing when only one validator counts
+            old = prev if prev is None or k is None else prev.mechanism(k) if k < len(prev.mechanisms) else None
+            add(weight_copy.check(x, cfg, old), k)
+    add(miners.check(m, cfg))
     copy = any(x.code in ("SL301", "SL302") for x in findings)
-    f, met = params.check(m, cfg, copy)
-    findings += f
-    metrics.update(met)
+    add(params.check(m, cfg, copy))
     findings = [x for x in findings if x.code not in set(ignore)]
-    score = max(0, 100 - sum(DEDUCT[x.severity] for x in findings))
+    # The same problem in two mechanisms is one problem.
+    lost: Dict[str, Dict[Optional[int], int]] = {}
+    for x in findings:
+        per = lost.setdefault(x.code, {})
+        per[x.data.get("mechanism")] = per.get(x.data.get("mechanism"), 0) + DEDUCT[x.severity]
+    score = max(0, 100 - sum(max(per.values()) for per in lost.values()))
     return Report(m, findings, metrics, int(score), prev.block if prev else None, baseline)

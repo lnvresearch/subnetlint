@@ -68,8 +68,30 @@ def find_uid(m: Metagraph, who: str) -> int:
     raise ValueError("no uid or hotkey %s on subnet %d" % (who, m.netuid))
 
 
-def with_weights(m: Metagraph, uid: int, weights: Dict[int, float]) -> Tuple[Metagraph, List[str]]:
+def pick_mechanism(m: Metagraph, mechanism: Optional[int] = None) -> int:
+    """Which mechanism new weights are meant for. Only asks if more than one pays."""
+    count = max(1, len(m.mechanisms))
+    split = ", ".join("%d (%.4g%% of emission)" % (k, 100 * s) for k, s in enumerate(m.mechanism_split))
+    if mechanism is not None:
+        if not 0 <= mechanism < count:
+            raise ValueError("subnet %d has no mechanism %d%s" % (m.netuid, mechanism, ", only " + split if split else ""))
+        return mechanism
+    if len(m.paying()) > 1:
+        raise ValueError("subnet %d has several mechanisms: %s. Say which one the weights are for: --mechanism K" % (m.netuid, split))
+    return m.paying()[0]
+
+
+def with_weights(m: Metagraph, uid: int, weights: Dict[int, float], mechanism: Optional[int] = None) -> Tuple[Metagraph, List[str]]:
     """The subnet as if ``uid`` had just set ``weights``, and the reasons the chain would reject or ignore them."""
+    if m.mechanisms:
+        k = pick_mechanism(m, mechanism)
+        one, notes = with_weights(m.mechanism(k), uid, weights)
+        mechs = list(m.mechanisms)
+        mechs[k] = replace(mechs[k], weights=one.weights, last_update=one.last_update)
+        if m.mechanism_split[k] == 0:
+            notes.append("mechanism %d gets no emission, so its weights change nobody's pay" % k)
+        own = dict(weights=one.weights, last_update=one.last_update) if k == 0 else {}
+        return replace(m, mechanisms=mechs, **own), notes
     p, notes = m.params, []
     bad = sorted(u for u in weights if not 0 <= u < m.n)
     if bad:
@@ -141,24 +163,30 @@ def _validators(m: Metagraph) -> List[int]:
 
 
 def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Optional[int] = None,
-             weights: Optional[Dict[int, float]] = None, epochs: int = 1) -> Forecast:
+             weights: Optional[Dict[int, float]] = None, epochs: int = 1, mechanism: Optional[int] = None) -> Forecast:
     """Compute the next epoch as things stand, and again with the given settings and/or ``uid``'s new weights.
 
-    Bonds build up slowly, so a change needs several ``epochs`` to show its full effect on dividends.
+    Bonds build up slowly, so a change needs several ``epochs`` to show its full effect on dividends. ``mechanism`` says
+    which one the weights are for if the subnet has several.
     """
     base, changes, notes, cur = run_epochs(m, epochs), [], [], m
     if weights is not None:
         if uid is None:
             raise ValueError("say whose weights these are: --uid UID or hotkey")
-        cur, notes = with_weights(m, uid, weights)
-        changes.append("uid %d sets %d weights" % (uid, sum(w > 0 for w in weights.values())))
+        k = pick_mechanism(m, mechanism)
+        cur, notes = with_weights(m, uid, weights, k)
+        changes.append("uid %d sets %d weights%s" % (uid, sum(w > 0 for w in weights.values()),
+                                                     " in mechanism %d" % k if m.mechanisms else ""))
     if settings:
         cur = replace(cur, params=replace(cur.params, **dict(settings)))
         changes += ["%s: %s -> %s" % (k, getattr(m.params, k), v) for k, v in settings]
     if m.params.commit_reveal and not m.null_consensus:
         notes.append("commit-reveal is on: weights still hidden may be revealed at the epoch and are not included")
-    if (m.params.mechanisms or 1) > 1:
-        notes.append("the subnet has %d mechanisms; this covers the first, the chain blends dividends and trust over all of them" % m.params.mechanisms)
+    if m.mechanisms:
+        notes.append("the subnet has %d mechanisms; all numbers are blended by their share of emission: %s"
+                     % (len(m.mechanisms), ", ".join("%.4g%%" % (100 * s) for s in m.mechanism_split)))
+    elif (m.params.mechanisms or 1) > 1:
+        notes.append("the subnet has %d mechanisms and this snapshot has the data of the first only; record a new one" % m.params.mechanisms)
     return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,
                     changes, notes, uid, epochs)
 
@@ -180,6 +208,12 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
             fc.block - m.block)]
     L += ["change: " + c for c in fc.changes] + ["note: " + n for n in fc.notes]
     if changed:
+        mine = next((v for v in d["validators"] if v["uid"] == fc.uid), None)
+        if mine:
+            t, v = mine["validator_trust"], mine["dividends"]
+            L.append("effect on uid %d: trust %.3f -> %.3f, dividends %.2f%% -> %.2f%%%s" % (
+                fc.uid, t["now"], t["changed"], 100 * v["now"], 100 * v["changed"],
+                " (%+.0f%%)" % (100 * (v["changed"] / v["now"] - 1)) if v["now"] > 0 else ""))
         L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
     vals = d["validators"]
     show = vals[:limit] + [v for v in vals[limit:] if v["uid"] == fc.uid]

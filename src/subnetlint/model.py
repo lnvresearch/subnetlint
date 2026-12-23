@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import gzip
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-SNAPSHOT_VERSION = 3
+SNAPSHOT_VERSION = 4
 
 
 @dataclass
@@ -56,9 +56,41 @@ def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
     return p
 
 
+def _round8(x: float) -> float:
+    return float(round(x, 8))
+
+
+def _sparse(a: np.ndarray, kind: Any) -> Dict[str, List[List[Any]]]:
+    return {str(i): [[int(j), kind(a[i, j])] for j in np.flatnonzero(a[i])] for i in np.flatnonzero(a.any(axis=1))}
+
+
+def _dense(rows: Dict[str, List[List[Any]]], n: int) -> np.ndarray:
+    a = np.zeros((n, n))
+    for i, row in rows.items():
+        for j, v in row:
+            a[int(i), int(j)] = v
+    return a
+
+
+@dataclass
+class Mechanism:
+    """What one incentive mechanism has of its own. Stake, permits, settings and registrations are the subnet's."""
+
+    weights: np.ndarray
+    last_update: np.ndarray
+    incentive: np.ndarray
+    consensus: np.ndarray
+    bonds: Optional[np.ndarray] = None
+
+
 @dataclass
 class Metagraph:
     """Dense, array-based view of one subnet at one block.
+
+    A subnet can run several incentive mechanisms and split its emission over them. ``weights``, ``last_update``,
+    ``incentive`` and ``bonds`` here are those of mechanism 0. If there are more, ``mechanisms`` lists all of them,
+    ``mechanism_split`` says how much of the emission each one hands out, ``mechanism(k)`` is the subnet as mechanism
+    ``k`` sees it, and ``earned()`` is the incentive over all of them.
 
     ``stake`` is the *effective* consensus stake: ``alpha + tao_weight * root``, where both parts are what remains after
     child-key delegation (see ``chain.inherit``). ``alpha_stake`` and ``root_stake`` are the hotkey's own holdings.
@@ -90,6 +122,9 @@ class Metagraph:
     owner_uid: Optional[int] = None            # uid of the subnet owner's hotkey
     owner_uids: Optional[List[int]] = None     # uids whose miner incentive the chain burns or recycles (None: unknown)
     last_epoch: Optional[int] = None           # block of the last epoch
+    pending_epoch: Optional[int] = None        # block of an epoch scheduled outside the usual rhythm
+    mechanisms: List[Mechanism] = field(default_factory=list)      # every mechanism if there is more than one, else empty
+    mechanism_split: List[float] = field(default_factory=list)     # share of emission per mechanism, sums to 1
     params: Params = field(default_factory=Params)
     network: str = "unknown"
     source: str = "synthetic"
@@ -98,15 +133,60 @@ class Metagraph:
     def n(self) -> int:
         return len(self.hotkeys)
 
+    def mechanism(self, k: int) -> "Metagraph":
+        """The subnet as if mechanism ``k`` were its only one."""
+        if not self.mechanisms:
+            if k:
+                raise IndexError("subnet %d has one mechanism" % self.netuid)
+            return self
+        x = self.mechanisms[k]
+        return replace(self, weights=x.weights, last_update=x.last_update, incentive=x.incentive, consensus=x.consensus,
+                       bonds=x.bonds, mechanisms=[], mechanism_split=[], params=replace(self.params, mechanisms=1))
+
+    def earned(self) -> np.ndarray:
+        """Share of the subnet's miner incentive per uid, over all mechanisms."""
+        if not self.mechanisms:
+            return self.incentive
+        return np.sum([s * x.incentive for s, x in zip(self.mechanism_split, self.mechanisms)], axis=0)
+
+    def never_voted(self) -> np.ndarray:
+        """Uids that have not set or committed weights in any mechanism since they registered.
+
+        Registration writes the current block into both fields, so they are equal until the first weights.
+        """
+        out = np.ones(self.n, dtype=bool)
+        for x in self.mechanisms or [self]:
+            out &= (x.last_update <= self.registered_at) & ~x.weights.any(axis=1)
+        return out
+
     def validators(self) -> np.ndarray:
+        """Uids with a validator permit. A miner with enough stake gets one too, see ``miners``."""
         return np.flatnonzero(self.validator_permit)
 
     def miners(self) -> np.ndarray:
-        """Uids that compete for incentive. The owner's own uids do not: the chain withholds what they are given."""
+        """Uids that compete for incentive. The owner's own uids do not: the chain withholds what they are given.
+
+        The chain hands permits to the uids with the most stake, whatever they do, so a permit alone does not make a
+        validator. A uid with a permit that earns incentive and has never set weights is counted as a miner.
+        """
         mask = ~self.validator_permit
+        if self.owner_uids is not None:        # snapshots before 0.3.0 are judged as they were then
+            mask |= (self.earned() > 0) & self.never_voted()
         if self.owner_uids:
             mask[self.owner_uids] = False
         return np.flatnonzero(mask)
+
+    def raters(self) -> np.ndarray:
+        """Permit holders to judge as validators: without the miners among them, and without idle uids of the owner."""
+        mask = self.validator_permit.copy()
+        if self.owner_uids is not None:
+            mask[self.miners()] = False
+            mask[np.asarray(self.owner_uids, dtype=int)] &= ~self.never_voted()[np.asarray(self.owner_uids, dtype=int)]
+        return np.flatnonzero(mask)
+
+    def paying(self) -> List[int]:
+        """Mechanisms that get a share of the emission."""
+        return [k for k, s in enumerate(self.mechanism_split) if s > 0] or [0]
 
     @property
     def null_consensus(self) -> bool:
@@ -125,6 +205,11 @@ class Metagraph:
                 raise ValueError("%s has shape %s, expected (%d,)" % (name, a.shape, n))
         if self.weights.shape != (n, n):
             raise ValueError("weights has shape %s, expected (%d, %d)" % (self.weights.shape, n, n))
+        if len(self.mechanisms) != len(self.mechanism_split) or len(self.mechanisms) == 1:
+            raise ValueError("mechanisms and mechanism_split must list every mechanism, or be empty if there is one")
+        for x in self.mechanisms:
+            if x.weights.shape != (n, n) or not all(a.shape == (n,) for a in (x.last_update, x.incentive, x.consensus)):
+                raise ValueError("a mechanism does not have %d uids" % n)
 
     # ---- (de)serialisation -------------------------------------------------
     def to_dict(self) -> Dict[str, Any]:
@@ -143,39 +228,38 @@ class Metagraph:
             d["alpha_stake"] = self.alpha_stake.tolist()
         if self.root_stake is not None:
             d["root_stake"] = self.root_stake.tolist()
-        for name in ("owner_uid", "owner_uids", "last_epoch"):
+        for name in ("owner_uid", "owner_uids", "last_epoch", "pending_epoch"):
             if getattr(self, name) is not None:
                 d[name] = getattr(self, name)
         if self.bonds is not None:
-            d["bonds"] = {str(i): [[int(j), int(self.bonds[i, j])] for j in np.flatnonzero(self.bonds[i])]
-                          for i in np.flatnonzero(self.bonds.any(axis=1))}
+            d["bonds"] = _sparse(self.bonds, int)
         for name in ("stake", "incentive", "dividends", "emission", "validator_trust",
                      "consensus", "last_update", "registered_at"):
             d[name] = getattr(self, name).tolist()
         d["validator_permit"] = self.validator_permit.astype(int).tolist()
         d["active"] = self.active.astype(int).tolist()
-        sparse = {}
-        for i in range(self.n):
-            nz = np.flatnonzero(self.weights[i])
-            if len(nz):
-                sparse[str(i)] = [[int(j), float(round(self.weights[i, j], 8))] for j in nz]
-        d["weights"] = sparse
+        d["weights"] = _sparse(self.weights, _round8)
+        if self.mechanisms:
+            # Mechanism 0 is already above, except for its own consensus.
+            d["mechanism_split"] = self.mechanism_split
+            d["mechanisms"] = [{"consensus": self.mechanisms[0].consensus.tolist()}] + [
+                dict({"weights": _sparse(x.weights, _round8), "last_update": x.last_update.tolist(),
+                      "incentive": x.incentive.tolist(), "consensus": x.consensus.tolist()},
+                     **({} if x.bonds is None else {"bonds": _sparse(x.bonds, int)})) for x in self.mechanisms[1:]]
         return d
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Metagraph":
         n = len(d["hotkeys"])
-        w = np.zeros((n, n))
-        for i, row in d["weights"].items():
-            for j, v in row:
-                w[int(i), int(j)] = v
-        bonds = None
-        if "bonds" in d:
-            bonds = np.zeros((n, n))
-            for i, row in d["bonds"].items():
-                for j, v in row:
-                    bonds[int(i), int(j)] = v
+        w = _dense(d["weights"], n)
+        bonds = _dense(d["bonds"], n) if "bonds" in d else None
         f = lambda k: np.asarray(d[k], dtype=float)  # noqa: E731
+        last_update = np.asarray(d["last_update"], dtype=np.int64)
+        mechs = [Mechanism(_dense(x["weights"], n), np.asarray(x["last_update"], dtype=np.int64),
+                           np.asarray(x["incentive"], dtype=float), np.asarray(x["consensus"], dtype=float),
+                           _dense(x["bonds"], n) if "bonds" in x else None) for x in d.get("mechanisms", [])[1:]]
+        if mechs:
+            mechs.insert(0, Mechanism(w, last_update, f("incentive"), np.asarray(d["mechanisms"][0]["consensus"], dtype=float), bonds))
         params = d.get("params", {})
         if d.get("version", 1) == 1 and d.get("source") == "chain":
             params = upgrade_v1_params(params)
@@ -186,13 +270,14 @@ class Metagraph:
             consensus=f("consensus"),
             validator_permit=np.asarray(d["validator_permit"], dtype=bool),
             active=np.asarray(d["active"], dtype=bool),
-            last_update=np.asarray(d["last_update"], dtype=np.int64),
+            last_update=last_update,
             registered_at=np.asarray(d["registered_at"], dtype=np.int64),
             weights=w, axons=list(d.get("axons") or [None] * n),
             alpha_stake=f("alpha_stake") if "alpha_stake" in d else None,
             root_stake=f("root_stake") if "root_stake" in d else None,
             tao_weight=float(d.get("tao_weight", 0.0)),
             bonds=bonds, owner_uid=d.get("owner_uid"), owner_uids=d.get("owner_uids"), last_epoch=d.get("last_epoch"),
+            pending_epoch=d.get("pending_epoch"), mechanisms=mechs, mechanism_split=list(d.get("mechanism_split", [])),
             params=Params(**params), network=d.get("network", "unknown"),
             source=d.get("source", "snapshot"),
         )

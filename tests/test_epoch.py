@@ -34,9 +34,21 @@ def test_epoch_fixtures_cover_every_consensus_variant():
 def test_epoch_matches_what_the_chain_stored(path):
     m, after = load_epoch(path)
     r = run_epoch(m, after["block"])
-    for name, tol in (("incentive", 1), ("consensus", 1), ("validator_trust", 1), ("dividends", 2)):
+    for name, tol in ((("incentive", 1),) if not r.mechanisms else ()) + ( ("consensus", 1), ("validator_trust", 1), ("dividends", 2)):
         diff = np.abs(np.floor(getattr(r, name) * U16 + 1e-6) - np.array(after[name]))
         assert diff.max() <= tol, "%s: uid %d is off by %d/65535" % (name, diff.argmax(), diff.max())
+    assert len(after.get("mechanism_incentive", [])) == len(r.mechanisms)
+    for part, stored in zip(r.mechanisms, after.get("mechanism_incentive", [])):
+        assert np.abs(np.floor(part.incentive * U16 + 1e-6) - np.array(stored)).max() <= 1
+
+
+def test_a_scheduled_epoch_comes_first():
+    m = synthetic(seed=3)
+    due = next_epoch_block(m)
+    m.pending_epoch = due - 5
+    assert next_epoch_block(m) == due - 5
+    m.pending_epoch = due + 50
+    assert next_epoch_block(m) == due
 
 
 def test_weighted_median_needs_kappa_of_the_stake():

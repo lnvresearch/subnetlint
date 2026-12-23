@@ -8,16 +8,22 @@ installs with numpy alone.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import socket
+import ssl
 import struct
+import threading
 import time
+import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 import numpy as np
-from concurrent.futures import ThreadPoolExecutor
 
-from .model import Metagraph, Params
+from .model import Mechanism, Metagraph, Params
 
 ENDPOINTS = {
     "finney": "https://entrypoint-finney.opentensor.ai:443",
@@ -37,7 +43,8 @@ DEFAULTS = {
     "AlphaValues": "33b366e6", "AlphaSigmoidSteepness": "e803", "LiquidAlphaConsensusMode": "02", "MechanismCountCurrent": "01",
 }
 # Maps keyed by netuid use the Identity hasher unless listed here.
-HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox"}
+HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox", "MechanismEmissionSplit": "twox"}
+MECHANISM_STRIDE = 4096     # mechanism k of subnet n is stored under n + k * 4096
 RAO = 1e9
 PALLET = "SubtensorModule"
 
@@ -210,24 +217,55 @@ class RpcError(RuntimeError):
 
 
 class Client:
-    def __init__(self, network: str = "finney", timeout: float = 60.0, retries: int = 7):
+    def __init__(self, network: str = "finney", timeout: float = 60.0, retries: int = 7,
+                 on_wait: Optional[Callable[[str], None]] = None):
         self.url = ENDPOINTS.get(network, network)
+        parts = urlsplit(self.url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("unknown network %r: use %s, or the http(s) URL of a node" % (network, ", ".join(ENDPOINTS)))
         self.network = network if network in ENDPOINTS else "custom"
         self.timeout = timeout
         self.retries = retries
+        self.on_wait = on_wait           # told why a call has to wait, so that a user does not stare at nothing
         self._id = 0
+        self._parts = parts
+        self._local = threading.local()  # one kept-alive connection per thread
+        # http.client knows nothing about proxies; leave those to urllib.
+        self._proxied = parts.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(parts.hostname)
+
+    def _post(self, body: bytes) -> bytes:
+        head = {"Content-Type": "application/json", "User-Agent": "subnetlint"}
+        if self._proxied:
+            with urllib.request.urlopen(urllib.request.Request(self.url, body, head), timeout=self.timeout) as r:
+                return r.read()
+        con = getattr(self._local, "con", None)
+        if con is None:
+            kind = http.client.HTTPSConnection if self._parts.scheme == "https" else http.client.HTTPConnection
+            con = self._local.con = kind(self._parts.hostname, self._parts.port, timeout=self.timeout)
+        path = (self._parts.path or "/") + ("?" + self._parts.query if self._parts.query else "")
+        try:
+            con.request("POST", path, body, head)
+            r = con.getresponse()
+            data = r.read()
+        except BaseException:
+            con.close()
+            self._local.con = None
+            raise
+        if r.status != 200:
+            con.close()
+            self._local.con = None
+            raise urllib.error.HTTPError(self.url, r.status, r.reason, r.headers, None)
+        return data
 
     def call(self, method: str, params: Optional[list] = None) -> Any:
         last: Optional[Exception] = None
-        for attempt in range(self.retries):
+        attempt = 0
+        while attempt < self.retries:
+            fresh = getattr(self._local, "con", None) is None
             try:
                 self._id += 1
-                body = json.dumps({"id": self._id, "jsonrpc": "2.0", "method": method,
-                                   "params": params or []}).encode()
-                req = urllib.request.Request(self.url, body, {"Content-Type": "application/json",
-                                                              "User-Agent": "subnetlint"})
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    out = json.load(r)
+                out = json.loads(self._post(json.dumps({"id": self._id, "jsonrpc": "2.0", "method": method,
+                                                        "params": params or []}).encode()))
                 if "error" in out:
                     if out["error"].get("code") == 429 or "rate limit" in str(out["error"]).lower():
                         raise OSError("rate limited by the node")          # retried below, with backoff
@@ -235,9 +273,24 @@ class Client:
                 return out["result"]
             except RpcError:
                 raise
+            except (ConnectionError, http.client.HTTPException) as e:
+                last = e
+                if not fresh and not isinstance(e, ConnectionRefusedError):
+                    continue                           # the node closed an idle connection: just open a new one
             except Exception as e:  # network hiccup: retry with backoff
                 last = e
-                time.sleep(min(30.0, 2.0 ** (attempt + 1)))
+            attempt += 1
+            cause = getattr(last, "reason", None) or last
+            hopeless = isinstance(cause, (socket.gaierror, ConnectionRefusedError, ssl.SSLCertVerificationError)) or (
+                isinstance(last, urllib.error.HTTPError) and last.code in (301, 302, 307, 308, 401, 403, 404, 405))
+            if hopeless and attempt >= 2:
+                raise RpcError("cannot reach %s: %s" % (self._parts.hostname, last))
+            if attempt < self.retries:
+                asked = last.headers.get("Retry-After", "") if isinstance(last, urllib.error.HTTPError) and last.headers else ""
+                pause = 0.5 if hopeless else min(60.0, float(asked)) if asked.isdigit() else min(30.0, 2.0 ** attempt)
+                if self.on_wait and not hopeless:
+                    self.on_wait("%s: %s, trying again in %.0f s" % (self._parts.hostname, last, pause))
+                time.sleep(pause)
         raise RpcError("%s failed after %d attempts: %s" % (method, self.retries, last))
 
     # -- storage helpers (all reads pinned to one block hash) -----------------
@@ -246,7 +299,7 @@ class Client:
         hdr = self.call("chain_getHeader", [h])
         return h, int(hdr["number"], 16)
 
-    def query(self, keys: Sequence[bytes], at: str, chunk: int = 300, workers: int = 2) -> List[Optional[bytes]]:
+    def query(self, keys: Sequence[bytes], at: str, chunk: int = 300, workers: int = 3) -> List[Optional[bytes]]:
         batches = [["0x" + k.hex() for k in keys[i:i + chunk]] for i in range(0, len(keys), chunk)]
 
         def run(ks: List[str]) -> List[Optional[bytes]]:
@@ -256,11 +309,11 @@ class Client:
                     got[k] = bytes.fromhex(v[2:]) if v else None
             return [got.get(k) for k in ks]
 
-        out: List[Optional[bytes]] = []
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            for part in ex.map(run, batches):
-                out.extend(part)
-        return out
+        if len(batches) <= 1:
+            return run(batches[0]) if batches else []
+        if not hasattr(self, "_pool"):
+            self._pool = ThreadPoolExecutor(max_workers=workers)      # kept, and with it the connection of each thread
+        return [v for part in self._pool.map(run, batches) for v in part]
 
     def one(self, key: bytes, at: str) -> Optional[bytes]:
         v = self.call("state_getStorage", ["0x" + key.hex(), at])
@@ -290,75 +343,114 @@ def inherit(own: Dict[bytes, float], parents: Dict[bytes, list], children: Dict[
     return own.get(key, 0.0) * kept + sum(share * own.get(p, 0.0) for share, p in parents.get(key, []))
 
 
+def pinned(client: Client, block: Optional[int] = None) -> Tuple[Client, str, int]:
+    """The client to read ``block`` with, its hash and its number. Default: the latest finalized block.
+
+    Ordinary nodes keep state for a few hundred blocks only, so older blocks of the main network come from an archive node.
+    """
+    at, top = client.head()
+    if block is None:
+        return client, at, top
+    if not 0 < block <= top:
+        raise ValueError("block %d is not finalized yet, the latest is %d" % (block, top) if block > top else "bad block %d" % block)
+    h = client.call("chain_getBlockHash", [block])
+    try:
+        client.one(prefix("TaoWeight"), h)
+    except RpcError:
+        if client.network != "finney":
+            raise
+        client = Client("archive", timeout=client.timeout, retries=client.retries, on_wait=client.on_wait)
+        client.network = "finney"            # the same chain, from a node that forgets nothing
+        h = client.call("chain_getBlockHash", [block])
+    return client, h, block
+
+
 def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Client] = None,
-                    at: Optional[str] = None) -> Metagraph:
-    """Download a full metagraph for ``netuid`` at block hash ``at`` (default: the latest finalized block)."""
+                    at: Optional[str] = None, block: Optional[int] = None) -> Metagraph:
+    """Download a full metagraph for ``netuid`` at block hash ``at`` or number ``block`` (default: the latest finalized one)."""
     c = client or Client(network)
     if at is None:
-        at, block = c.head()
+        c, at, block = pinned(c, block)
     else:
         block = int(c.call("chain_getHeader", [at])["number"], 16)
+    if netuid == 0:
+        raise ValueError("subnet 0 is the root network: it has no miners and no incentive mechanism to check")
     nu = u16(netuid)
     items = ["SubnetworkN", "Incentive", "Dividends", "Consensus", "ValidatorTrust", "Emission", "ValidatorPermit", "Active",
              "LastUpdate", "Tempo", "ImmunityPeriod", "ActivityCutoffFactorMilli", "MinAllowedWeights", "MaxWeightsLimit",
              "WeightsSetRateLimit", "CommitRevealWeightsEnabled", "MaxAllowedUids", "Burn", "SubnetEpochConsensus", "Kappa",
              "Yuma3On", "BondsPenalty", "BondsMovingAverage", "LiquidAlphaOn", "LiquidAlphaConsensusMode", "AlphaValues",
-             "AlphaSigmoidSteepness", "MechanismCountCurrent", "SubnetOwner", "SubnetOwnerHotkey", "LastEpochBlock"]
-    raw0 = dict(zip(items, c.query([netuid_key(i, netuid) for i in items], at)))
+             "AlphaSigmoidSteepness", "MechanismCountCurrent", "MechanismEmissionSplit", "SubnetOwner", "SubnetOwnerHotkey",
+             "LastEpochBlock", "PendingEpochAt"]
+    shared = ["TaoWeight", "StakeThreshold"]
+    raw0 = dict(zip(items + shared, c.query([netuid_key(i, netuid) for i in items] + [prefix(i) for i in shared], at)))
     n = dec_int(raw0["SubnetworkN"], 2)
     if n == 0:
         raise RpcError("subnet %d does not exist or has no neurons" % netuid)
 
-    def vec(item: str, w: int) -> np.ndarray:
-        a = dec_vec(raw0[item], w)
-        if len(a) != n:  # pad/trim defensively
-            a = np.resize(np.concatenate([a, np.zeros(n)])[:n], n)
-        return a
+    def fit(a: np.ndarray) -> np.ndarray:
+        return a if len(a) == n else np.concatenate([a, np.zeros(n)])[:n]      # pad/trim defensively
 
-    incentive = vec("Incentive", 2) / U16
+    def vec(item: str, w: int) -> np.ndarray:
+        return fit(dec_vec(raw0[item], w))
+
     dividends = vec("Dividends", 2) / U16
     consensus = vec("Consensus", 2) / U16
     vtrust = vec("ValidatorTrust", 2) / U16
     emission = vec("Emission", 8) / RAO
     permit = vec("ValidatorPermit", 1).astype(bool)
     active = vec("Active", 1).astype(bool)
-    last_update = vec("LastUpdate", 8).astype(np.int64)
 
-    pub = c.query([prefix("Keys") + nu + u16(i) for i in range(n)], at)
-    keybytes = [p if p else b"\0" * 32 for p in pub]
+    # Mechanisms: all of them share the subnet's uids, stake and settings, but have their own weights, bonds and results.
+    count = max(1, dec_param("MechanismCountCurrent", raw0["MechanismCountCurrent"], 1))
+    ids = [netuid + k * MECHANISM_STRIDE for k in range(count)]
+    own = ("LastUpdate", "Incentive") + (("ConsensusByMechanism",) if count > 1 else ())
+
+    # One round trip for everything that needs only the uids.
+    regs = [prefix("Keys") + nu + u16(i) for i in range(n)] + [prefix("BlockAtRegistration") + nu + u16(i) for i in range(n)]
+    owned_key = [prefix("OwnedHotkeys") + blake2_128_concat(raw0["SubnetOwner"])] if raw0["SubnetOwner"] else []
+    got = c.query(regs + [prefix(i) + u16(x) for x in ids for i in own] + owned_key, at)
+    keybytes = [p if p else b"\0" * 32 for p in got[:n]]
+    registered_at = np.array([dec_int(r, 8) for r in got[n:2 * n]], dtype=np.int64)
+    per_mech = [dict(zip(own, got[2 * n + k * len(own):])) for k in range(count)]
+    owned = got[-1] if owned_key else None
     hotkeys = [ss58(k) for k in keybytes]
     uid_of = {k: i for i, k in enumerate(keybytes)}
-    reg = c.query([prefix("BlockAtRegistration") + nu + u16(i) for i in range(n)], at)
-    registered_at = np.array([dec_int(r, 8) for r in reg], dtype=np.int64)
-    axons = [dec_axon(a) for a in c.query([prefix("Axons") + nu + blake2_128_concat(k) for k in keybytes], at)]
 
     # The chain burns or recycles miner incentive that lands on any hotkey of the subnet owner.
     owner_key = raw0["SubnetOwnerHotkey"]
     owner_uid = uid_of.get(owner_key) if owner_key else None
-    owned = c.one(prefix("OwnedHotkeys") + blake2_128_concat(raw0["SubnetOwner"]), at) if raw0["SubnetOwner"] else None
     owner_keys = [owned[p:p + 32] for p in range(compact(owned)[1], len(owned), 32)] if owned else []
     owner_uids = sorted({uid_of[k] for k in owner_keys + [owner_key] if k in uid_of})
 
     # Effective stake. Root stake and child keys only matter for hotkeys that can vote; under Null consensus that is all.
     mode = CONSENSUS_MODES.get(dec_int(raw0["SubnetEpochConsensus"], 1), "unknown")
     voters = [k for i, k in enumerate(keybytes) if permit[i] or i == owner_uid or mode == "null"]
-    fam = c.query([prefix(item) + blake2_128_concat(k) + nu for item in ("ParentKeys", "ChildKeys") for k in voters], at)
+    got = c.query([prefix("Axons") + nu + blake2_128_concat(k) for k in keybytes]
+                  + [prefix(item) + blake2_128_concat(k) + nu for item in ("ParentKeys", "ChildKeys") for k in voters], at)
+    axons, fam = [dec_axon(a) for a in got[:n]], got[n:]
     parents = {k: dec_family(b) for k, b in zip(voters, fam)}
     children = {k: dec_family(b) for k, b in zip(voters, fam[len(voters):])}
     # Delegation from a parent whose total stake is too small is stored but has no effect, except on the parent's own subnet.
     family = sorted(set(voters) | {p for rows in parents.values() for _, p in rows})
-    flags = c.query([prefix("ChildkeyThresholdSuspended") + blake2_128_concat(k) for k in family], at)
+    outside = sorted(set(family) - set(keybytes))
+    holders = keybytes + outside
+    raters = [k for k in voters if permit[uid_of[k]] or uid_of[k] == owner_uid]
+
+    def weight_rows(who: Sequence[bytes]) -> List[bytes]:
+        return [prefix(item) + u16(x) + u16(uid_of[k]) for x in ids for item in ("Weights", "Bonds") for k in who]
+
+    got = c.query([prefix("ChildkeyThresholdSuspended") + blake2_128_concat(k) for k in family]
+                  + [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + nu for k in holders]
+                  + [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + u16(0) for k in family] + weight_rows(raters), at)
+    flags, got = got[:len(family)], got[len(family):]
     inert = {k for k, flag in zip(family, flags) if flag is not None and k != owner_key}
     parents = {k: [r for r in rows if r[1] not in inert] for k, rows in parents.items()}
     children = {k: [] if k in inert else rows for k, rows in children.items()}
-    outside = sorted({p for rows in parents.values() for _, p in rows} - set(keybytes))
-    holders = keybytes + outside
-    own_alpha = {k: dec_int(s, 8) / RAO for k, s in zip(holders, c.query(
-        [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + nu for k in holders], at))}
-    rooted = sorted(set(voters) | {p for rows in parents.values() for _, p in rows})
-    own_root = {k: dec_int(s, 8) / RAO for k, s in zip(rooted, c.query(
-        [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + u16(0) for k in rooted], at))}
-    tao_weight = dec_int(c.one(prefix("TaoWeight"), at), 8) / float(2 ** 64)
+    own_alpha = {k: dec_int(s, 8) / RAO for k, s in zip(holders, got)}
+    own_root = {k: dec_int(s, 8) / RAO for k, s in zip(family, got[len(holders):])}
+    rows = got[len(holders) + len(family):]
+    tao_weight = dec_int(raw0["TaoWeight"], 8) / float(2 ** 64)
     alpha = np.array([own_alpha[k] for k in keybytes])
     root = np.zeros(n)
     stake = alpha.copy()
@@ -367,16 +459,32 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
         root[i] = own_root[k]
         stake[i] = inherit(own_alpha, parents, children, k) + tao_weight * inherit(own_root, parents, children, k)
 
-    W, B = np.zeros((n, n)), np.zeros((n, n))
-    vidx = [uid_of[k] for k in voters]
-    rows = c.query([prefix(item) + nu + u16(i) for item in ("Weights", "Bonds") for i in vidx], at)
-    for i, wraw, braw in zip(vidx, rows, rows[len(vidx):]):
-        for mat, raw in ((W, wraw), (B, braw)):
+    top = keybytes[int(np.argmax(stake))]
+    if mode == "null" and top not in raters:           # the one validator that counts does not need a permit
+        extra, old = c.query(weight_rows([top]), at), rows
+        rows = [r for j in range(2 * count) for r in old[j * len(raters):(j + 1) * len(raters)] + [extra[j]]]
+        raters = raters + [top]
+
+    def matrix(raws: Sequence[Optional[bytes]]) -> np.ndarray:
+        mat = np.zeros((n, n))
+        for k, raw in zip(raters, raws):
             uids, vals = dec_pairs(raw)
             ok = uids < n
-            mat[i, uids[ok]] = vals[ok]
-        if W[i].sum() > 0:
-            W[i] /= W[i].sum()
+            mat[uid_of[k], uids[ok]] = vals[ok]
+        return mat
+
+    mechs = []
+    for k, r in enumerate(per_mech):
+        part = rows[2 * k * len(raters):]
+        W = matrix(part[:len(raters)])
+        W /= np.where(W.sum(1) > 0, W.sum(1), 1.0)[:, None]
+        mechs.append(Mechanism(
+            weights=W, last_update=fit(dec_vec(r["LastUpdate"], 8)).astype(np.int64), incentive=fit(dec_vec(r["Incentive"], 2)) / U16,
+            consensus=fit(dec_vec(r["ConsensusByMechanism"], 2)) / U16 if count > 1 else consensus,
+            bonds=matrix(part[len(raters):2 * len(raters)])))
+    split = dec_vec(raw0["MechanismEmissionSplit"], 2) / U16
+    if len(split) != count:
+        split = np.full(count, 1.0 / count)            # never set: the chain splits evenly
 
     p = lambda item, w: dec_param(item, raw0[item], w)  # noqa: E731
     tempo = p("Tempo", 2)
@@ -393,15 +501,18 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
         bonds_moving_avg=p("BondsMovingAverage", 8), liquid_alpha=bool(p("LiquidAlphaOn", 1)),
         liquid_alpha_mode=LIQUID_MODES.get(p("LiquidAlphaConsensusMode", 1), "auto"),
         alpha_low=p("AlphaValues", 4) & 0xFFFF, alpha_high=p("AlphaValues", 4) >> 16,
-        alpha_steepness=p("AlphaSigmoidSteepness", 2), stake_threshold=dec_int(c.one(prefix("StakeThreshold"), at), 8) / RAO,
-        mechanisms=p("MechanismCountCurrent", 1),
+        alpha_steepness=p("AlphaSigmoidSteepness", 2), stake_threshold=dec_int(raw0["StakeThreshold"], 8) / RAO,
+        mechanisms=count,
     )
-    m = Metagraph(netuid=netuid, block=block, hotkeys=hotkeys, stake=stake, incentive=incentive,
+    first = mechs[0]
+    m = Metagraph(netuid=netuid, block=block, hotkeys=hotkeys, stake=stake, incentive=first.incentive,
                   dividends=dividends, emission=emission, validator_trust=vtrust,
                   consensus=consensus, validator_permit=permit, active=active,
-                  last_update=last_update, registered_at=registered_at, weights=W,
-                  axons=axons, alpha_stake=alpha, root_stake=root, tao_weight=tao_weight, bonds=B,
+                  last_update=first.last_update, registered_at=registered_at, weights=first.weights,
+                  axons=axons, alpha_stake=alpha, root_stake=root, tao_weight=tao_weight, bonds=first.bonds,
                   owner_uid=owner_uid, owner_uids=owner_uids, last_epoch=dec_int(raw0["LastEpochBlock"], 8),
+                  pending_epoch=dec_int(raw0["PendingEpochAt"], 8) or None,
+                  mechanisms=mechs if count > 1 else [], mechanism_split=split.tolist() if count > 1 else [],
                   params=params, network=c.network, source="chain")
     m.validate()
     return m

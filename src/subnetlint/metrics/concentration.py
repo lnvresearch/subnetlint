@@ -8,10 +8,10 @@ from .stats import gini, nakamoto, top_share
 
 def _withheld(m, v, tot, met):
     """SL104 when the owner's uids are known: what the chain burns or recycles, and what other validators keep."""
-    own = m.owner_uids
+    own, earned = m.owner_uids, m.earned()
     others = [int(u) for u in v if u not in own]
-    burned = float(m.incentive[own].sum() / tot) if tot > 0 and own else 0.0
-    kept = float(m.incentive[others].sum() / tot) if tot > 0 and others else 0.0
+    burned = float(earned[own].sum() / tot) if tot > 0 and own else 0.0
+    kept = float(earned[others].sum() / tot) if tot > 0 and others else 0.0
     met["incentive_withheld"] = burned
     if burned + kept < 0.1:
         return []
@@ -21,16 +21,17 @@ def _withheld(m, v, tot, met):
                      % (100 * burned))
     if kept >= 0.005:
         parts.append("%.0f%% goes to other validators" % (100 * kept))
-    uids = [u for u in own + others if m.incentive[u] > 0]
+    uids = [u for u in own + others if earned[u] > 0]
     return [Finding("SL104", "medium" if burned + kept >= 0.5 else "low", "; ".join(parts) + ".",
-                    sorted(uids, key=lambda u: -m.incentive[u])[:8],
+                    sorted(uids, key=lambda u: -earned[u])[:8],
                     {"share": round(burned + kept, 4), "withheld": round(burned, 4)})]
 
 
 def check(m, cfg):
     f, met = [], {}
-    v = m.validators()
+    v = m.raters()
     vs = m.stake[v]
+    earned = m.earned()
     if vs.sum() > 0 and not m.null_consensus:
         t1, nk = top_share(vs, 1), nakamoto(vs, 0.5)
         met.update(validator_stake_gini=gini(vs), validator_stake_top1=t1, validator_stake_nakamoto=nk)
@@ -48,10 +49,10 @@ def check(m, cfg):
                              "%d validator(s) hold more than half of validator stake (top validator: %.0f%%)."
                              % (nk, 100 * t1), [int(u) for u in order],
                              {"top1_share": round(t1, 4), "nakamoto": nk}))
-    tot = m.incentive.sum()
+    tot = earned.sum()
     if m.owner_uids is not None:
         f += _withheld(m, v, tot, met)
-    vshare = float(m.incentive[v].sum() / tot) if tot > 0 else 0.0
+    vshare = float(earned[v].sum() / tot) if tot > 0 else 0.0
     met["incentive_to_validators"] = vshare
     if vshare >= 0.1 and m.owner_uids is None:      # snapshots before 0.3.0 do not say which uids belong to the owner
         top = v[np.argsort(-m.incentive[v])][:3]
@@ -60,7 +61,7 @@ def check(m, cfg):
                          % (100 * vshare, int(top[0]), 100 * m.incentive[top[0]] / tot), [int(u) for u in top if m.incentive[u] > 0],
                          {"share": round(vshare, 4)}))
     mi = m.miners()
-    inc = m.incentive[mi]
+    inc = earned[mi]
     if inc.sum() > 0:
         t1, nk, g = top_share(inc, 1), nakamoto(inc, 0.5), gini(inc)
         earners = int((inc > 0).sum())

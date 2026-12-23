@@ -21,7 +21,8 @@ def check(m, cfg):
     if len(mi) == 0:
         return f, met
     imm = m.age()[mi] < m.params.immunity_period
-    inc = m.incentive[mi]
+    earned = m.earned()
+    inc = earned[mi]
     met["miners"] = int(len(mi))
     met["miners_immune_share"] = float(imm.mean())
     old = ~imm
@@ -55,14 +56,14 @@ def check(m, cfg):
     met["shared_ip_groups"] = len(big)
     if big:
         slots = sum(len(g) for g in big.values())
-        inc_share = float(sum(m.incentive[g].sum() for g in big.values()))
+        inc_share = float(sum(earned[g].sum() for g in big.values()))
         worst = max(big.items(), key=lambda kv: len(kv[1]))
         f.append(Finding("SL404", "medium" if inc_share >= 0.25 else "low",
                          "%d IP addresses each serve %d or more miner slots (%d slots, %.1f%% of incentive); largest: %d slots on %s."
                          % (len(big), cfg.shared_ip_min, slots, 100 * inc_share, len(worst[1]), mask_ip(worst[0] + ":0")),
                          sorted(u for g in big.values() for u in g)[:64],
                          {"groups": len(big), "slots": slots, "incentive_share": round(inc_share, 4)}))
-    noax = [int(u) for u in mi if m.incentive[u] > 0 and not ax[u]]
+    noax = [int(u) for u in mi if earned[u] > 0 and not ax[u]]
     if noax and m.source != "synthetic":
         f.append(Finding("SL405", "info", "%d earning miners never served an endpoint." % len(noax), noax[:64], {}))
     return f, met

@@ -29,7 +29,7 @@ def _clusters(sim: np.ndarray, thr: float) -> List[List[int]]:
 
 
 def similar_clusters(m, cfg):
-    v = m.validators()
+    v = m.raters()
     keep = [int(u) for u in v if (m.weights[u] > 0).sum() >= cfg.min_copy_nnz]
     if len(keep) < 2:
         return [], np.zeros((0, 0)), []
@@ -40,7 +40,8 @@ def similar_clusters(m, cfg):
 def check(m, cfg, prev=None):
     f, met = [], {}
     cl, sim, keep = similar_clusters(m, cfg)
-    stake_share = dict(zip(m.validators().tolist(), share(m.stake[m.validators()])))
+    v = m.raters()
+    stake_share = dict(zip(v.tolist(), share(m.stake[v])))
     met["copy_clusters"] = len(cl)
     for g in cl:
         uids = [keep[i] for i in g]
@@ -69,8 +70,8 @@ def lagged(cur, prev, cfg) -> List[Finding]:
         return out
     ci = np.array([ck[h] for h in common])
     pi = np.array([pk[h] for h in common])
-    cv = {cur.hotkeys[u]: u for u in cur.validators()}
-    pv = {prev.hotkeys[u]: u for u in prev.validators()}
+    cv = {cur.hotkeys[u]: u for u in cur.raters()}
+    pv = {prev.hotkeys[u]: u for u in prev.raters()}
     vh = [h for h in common if h in cv and h in pv]
     cw = {h: cur.weights[cv[h]][ci] for h in vh}
     pw = {h: prev.weights[pv[h]][pi] for h in vh}

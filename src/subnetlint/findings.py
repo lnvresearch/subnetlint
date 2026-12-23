@@ -134,9 +134,10 @@ _r("SL601", "Validator earning far below its stake share",
 _r("SL701", "Unusable subnet data",
    "No permitted validators, or no weights anywhere, so none of the weight checks can run.",
    "Confirm the netuid and network.")
-_r("SL702", "Only the first mechanism was analysed",
-   "The subnet splits its emission over several mechanisms, each with its own weights. subnetlint reads the first.",
-   "Read incentive and weight findings as statements about mechanism 0 only.")
+_r("SL702", "More than one mechanism",
+   "The subnet splits its emission over several mechanisms, each with its own weights and bonds. Findings about weights "
+   "name the mechanism, incentive is added up by the split, and a mechanism that gets no emission is not judged.",
+   "Informational. Check that the split is the one you want, and that validators set weights in every mechanism that pays.")
 
 
 @dataclass

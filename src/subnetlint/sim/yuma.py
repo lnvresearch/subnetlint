@@ -69,13 +69,15 @@ def replay_live(netuid: int, network: str = "finney", client=None) -> Dict[str, 
 
     Differences are in units of 1/65535, the precision the chain stores. Commit-reveal weights are revealed in the epoch
     block itself, so weights are taken from there. On a subnet with several mechanisms the chain stores incentive per
-    mechanism but blends the other three over all of them, so only the incentive of the first can be compared.
+    mechanism, and the other three blended over all of them; both are compared.
     """
     from ..chain import Client, RpcError, dec_int, fetch_metagraph, netuid_key
 
     c = client or Client(network)
     at, _ = c.head()
     last = dec_int(c.one(netuid_key("LastEpochBlock", netuid), at), 8)
+    if not last:
+        raise RpcError("subnet %d does not exist or has not run an epoch yet" % netuid)
     hashes = [c.call("chain_getBlockHash", [b]) for b in (last - 1, last)]
     try:
         before, after = (fetch_metagraph(netuid, client=c, at=h) for h in hashes)
@@ -85,12 +87,17 @@ def replay_live(netuid: int, network: str = "finney", client=None) -> Dict[str, 
         archive = Client("archive")            # ordinary nodes discard state after a while
         before, after = (fetch_metagraph(netuid, client=archive, at=h) for h in hashes)
     before.weights, before.last_update = after.weights, after.last_update
+    for x, y in zip(before.mechanisms, after.mechanisms):
+        x.weights, x.last_update = y.weights, y.last_update
     res = run_epoch(before, last)
     out: Dict[str, Any] = {"netuid": netuid, "epoch_block": last, "consensus_mode": before.params.consensus_mode,
                            "yuma3": before.params.yuma3, "liquid_alpha": before.params.liquid_alpha, "uids": before.n,
                            "mechanisms": before.params.mechanisms}
-    several = (before.params.mechanisms or 1) > 1
-    for name in ("incentive",) if several else ("incentive", "consensus", "validator_trust", "dividends"):
-        diff = np.abs(np.floor(getattr(res, name) * U16 + 1e-6) - np.round(getattr(after, name) * U16))
+    blind = (before.params.mechanisms or 1) > 1 and not before.mechanisms        # says it has several, does not have their data
+    for name in ("incentive",) if blind else ("incentive", "consensus", "validator_trust", "dividends"):
+        pairs = [(getattr(res, name), getattr(after, name))]
+        if name == "incentive" and res.mechanisms:
+            pairs = [(r.incentive, x.incentive) for r, x in zip(res.mechanisms, after.mechanisms)]
+        diff = np.max([np.abs(np.floor(a * U16 + 1e-6) - np.round(b * U16)) for a, b in pairs], axis=0)
         out[name] = {"max_diff": int(diff.max()), "uids_off_by_more_than_1": int((diff > 1).sum())}
     return out

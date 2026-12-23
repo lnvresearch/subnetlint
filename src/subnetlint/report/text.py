@@ -14,21 +14,22 @@ RST, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
 
 
 def validator_rows(m, limit=12):
-    v = m.validators()
+    v = m.raters()
     ss, ds = share(m.stake[v]), share(m.dividends[v])
+    views = [m.mechanism(k) for k in m.paying()]
     rows = []
     for k in np.argsort(-m.stake[v])[:limit]:
         u = int(v[k])
         rows.append({"uid": u, "hotkey": m.hotkeys[u], "stake_share": float(ss[k]), "vtrust": float(m.validator_trust[u]),
-                     "dividend_share": float(ds[k]), "age": int(m.block - m.last_update[u]),
-                     "nnz": int((m.weights[u] > 0).sum())})
+                     "dividend_share": float(ds[k]), "age": int(m.block - max(x.last_update[u] for x in views)),
+                     "nnz": int(sum((x.weights[u] > 0).sum() for x in views))})
     return rows
 
 
 def miner_rows(m, limit=5):
-    mi = m.miners()
-    return [{"uid": int(mi[k]), "hotkey": m.hotkeys[mi[k]], "incentive": float(m.incentive[mi[k]])}
-            for k in np.argsort(-m.incentive[mi])[:limit]]
+    mi, earned = m.miners(), m.earned()
+    return [{"uid": int(mi[k]), "hotkey": m.hotkeys[mi[k]], "incentive": float(earned[mi[k]])}
+            for k in np.argsort(-earned[mi], kind="stable")[:limit]]
 
 
 def _t(rows, cols):
