@@ -24,6 +24,7 @@ $ subnetlint forecast --snapshot tests/fixtures/backtest-sn101-before.json.gz --
       --weights examples/real-event/new.json --current examples/real-event/current.json
 subnet 101 Tag101 (finney)  block 9751326  next epoch around block 9751686 (in 360 blocks)
 change: uid 60 sets 246 weights instead of what its current code would set now
+...
 effect on uid 60: trust 0.971 -> 0.100, dividends 8.07% -> 7.24% (-10%)
 ...
 WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)

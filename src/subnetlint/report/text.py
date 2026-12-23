@@ -39,8 +39,12 @@ def _t(rows, cols):
     return [head] + body
 
 
+def line_width() -> int:
+    return max(60, min(shutil.get_terminal_size((110, 24)).columns, 140))
+
+
 def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0) -> str:
-    width = width or max(60, min(shutil.get_terminal_size((110, 24)).columns, 140))
+    width = width or line_width()
     m = rep.metagraph
     c = (lambda s, k: COL[k] + s + RST) if color else (lambda s, k: s)
     b = (lambda s: BOLD + s + RST) if color else (lambda s: s)

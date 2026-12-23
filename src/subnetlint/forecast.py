@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import textwrap
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -295,7 +296,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
 
 
 def render_forecast(fc: Forecast, limit: int = 12) -> str:
-    from .report.text import _t
+    from .report.text import _t, line_width
 
     d, m = fc.to_dict(), fc.metagraph
     changed = fc.new is not None
@@ -309,7 +310,8 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
     L = ["subnet %d%s (%s)  block %d  %s around block %d (in %d blocks)"
          % (m.netuid, m.name and " " + m.name, m.network, m.block, "next epoch" if fc.epochs == 1 else "%d epochs ahead," % fc.epochs, fc.block,
             fc.block - m.block)]
-    L += ["change: " + c for c in fc.changes] + ["note: " + n for n in fc.notes]
+    L += ["change: " + c for c in fc.changes]
+    L += [x for n in fc.notes for x in textwrap.wrap("note: " + n, line_width(), subsequent_indent="      ")]
     if changed:
         mine = next((v for v in d["validators"] if v["uid"] == fc.uid), None)
         if mine:
