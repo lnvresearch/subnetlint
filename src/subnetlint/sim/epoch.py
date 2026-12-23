@@ -39,8 +39,9 @@ def col_normalize(m: np.ndarray) -> np.ndarray:
 def weighted_median(stake: np.ndarray, weights: np.ndarray, kappa: float) -> np.ndarray:
     """Per column: the smallest weight w such that validators above w hold less than ``kappa`` of the stake."""
     order = np.argsort(weights, axis=0, kind="stable")
-    cum = np.cumsum(stake[order], axis=0)
-    pos = (cum > (1.0 - kappa) + 1e-9).argmax(axis=0)
+    enough = np.cumsum(stake[order], axis=0) > (1.0 - kappa) + 1e-9
+    enough[-1] = True                      # kappa 0: the highest weight
+    pos = enough.argmax(axis=0)
     return np.take_along_axis(weights, order, axis=0)[pos, np.arange(weights.shape[1])]
 
 
@@ -88,6 +89,8 @@ class CannotSimulate(ValueError):
 
 
 def next_epoch_block(m: Metagraph) -> int:
+    if m.params.tempo < 1:
+        raise CannotSimulate("the tempo is 0: this subnet has no epochs")
     due = (m.last_epoch or m.block) + m.params.tempo
     return max(m.block + 1, min(due, m.pending_epoch) if m.pending_epoch else due)
 
@@ -177,13 +180,18 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
 
 
 def step(m: Metagraph) -> Tuple[Metagraph, EpochResult]:
-    """Run the next epoch: the subnet right after it, and what it paid. Everyone keeps their weights and their rhythm."""
+    """Run the next epoch: the subnet right after it, and what it paid. Regular voters keep their weights and their rhythm."""
     block = next_epoch_block(m)
     r, passed = run_epoch(m, block, keep_voting=True), block - m.block
-    mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=x.last_update + passed)
-             for x, q in zip(m.mechanisms, r.mechanisms)]
+
+    def voted(k: int) -> np.ndarray:            # the others' last vote stays where it is, so they reach the cutoff at some point
+        one = m.mechanism(k)
+        return one.last_update + passed * regular_voters(one)
+
+    mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=voted(k))
+             for k, (x, q) in enumerate(zip(m.mechanisms, r.mechanisms))]
     return replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, pending_epoch=None, block=block,
-                   last_update=m.last_update + passed, mechanisms=mechs), r
+                   last_update=mechs[0].last_update if mechs else voted(0), mechanisms=mechs), r
 
 
 def run_epochs(m: Metagraph, epochs: int = 1) -> EpochResult:

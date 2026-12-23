@@ -48,8 +48,8 @@ def test_input_is_not_modified(m):
     (lambda m: m.validator_permit.__setitem__(0, False), "no validator permit"),
     (lambda m: setattr(m.params, "stake_threshold", 1e9), "below the chain's threshold"),
     (lambda m: setattr(m.params, "min_allowed_weights", 8), "requires 8"),
-    (lambda m: setattr(m.params, "max_weights_limit", 6553), "allows 10.0%"),
-    (lambda m: m.last_update.__setitem__(0, m.block - 40), "again in 60 blocks"),
+    (lambda m: m.last_update.__setitem__(0, m.block - 40), "can set weights in 60 blocks"),
+    (lambda m: setattr(m.params, "weights_version", 21706), "version_key below 21706"),
 ])
 def test_reasons_the_chain_would_refuse_or_ignore(m, setup, text):
     setup(m)
@@ -123,3 +123,62 @@ def test_it_says_which_weights_cost_the_trust():
     m.weights[m.validators()] = m.weights[uid]                             # everybody agrees: nothing to explain
     same = {int(j): float(m.weights[uid, j]) for j in np.flatnonzero(m.weights[uid])}
     assert "WEIGHTS ABOVE" not in render_forecast(forecast(m, uid=uid, weights=same))
+
+
+def test_the_owner_votes_whatever_its_stake(m):
+    m.params.stake_threshold, m.owner_uid = 1e9, 0
+    assert not any("threshold" in n for n in with_weights(m, 0, {20: 1.0})[1])
+
+
+@pytest.mark.parametrize("given,text", [
+    ([("activity_cutoff", 50)], "1 to 50 epochs"), ([("activity_cutoff", 360 * 51)], "1 to 50 epochs"),
+    ([("alpha_low", 60000), ("alpha_high", 50000)], "alpha_low"), ([("alpha_low", 100)], "alpha_low"),
+])
+def test_settings_the_chain_refuses_are_refused(m, given, text):
+    with pytest.raises(ValueError, match=text):
+        forecast(m, given)
+
+
+@pytest.mark.parametrize("given,text", [
+    ([("liquid_alpha", True)], "it needs yuma3 to be on"), ([("alpha_steepness", 5), ("yuma3", True)], "it needs liquid_alpha to be on"),
+    ([("consensus_mode", "null"), ("kappa", 100)], "kappa changes nothing here: it needs Yuma consensus"),
+])
+def test_settings_without_effect_are_pointed_out(m, given, text):
+    assert any(text in n for n in forecast(m, given).notes)
+    assert not any("changes nothing" in n for n in forecast(m, [("liquid_alpha", True), ("yuma3", True)]).notes)
+
+
+def test_new_weights_are_judged_under_the_new_settings(m):
+    m.params.commit_reveal = True
+    uid = int(m.validators()[np.argmin(m.stake[m.validators()])])
+    fc = forecast(m, [("consensus_mode", "null")], uid=uid, weights=favour(m, m.miners()[-1]))
+    assert any("not the highest-stake validator" in n for n in fc.notes) and fc.clipped() == []
+    assert not any("commit-reveal" in n or "--current" in n for n in fc.notes)
+
+
+def test_a_silent_validator_reaches_the_cutoff_in_a_longer_forecast(m):
+    m.params.activity_cutoff = 5000
+    m.last_epoch = m.block
+    silent = int(m.validators()[1])
+    m.last_update[:] = m.block - 20
+    m.last_update[silent] = m.block - 4600
+    assert forecast(m, epochs=1).base.active_stake[silent] > 0
+    assert forecast(m, epochs=2).base.active_stake[silent] == 0
+    assert forecast(m, epochs=9).base.active_stake[int(m.validators()[0])] > 0
+
+
+def test_miners_with_a_permit_are_not_listed_as_validators(m):
+    top = int(m.miners()[np.argmax(m.incentive[m.miners()])])
+    m.owner_uids, m.validator_permit[top] = [], True
+    m.weights[top], m.last_update[top] = 0, m.registered_at[top]
+    listed = forecast(m).to_dict()["validators"]
+    assert top not in [v["uid"] for v in listed] and sum(v["stake_share"] for v in listed) == pytest.approx(1, abs=1e-4)
+    asked = forecast(m, uid=top, weights=favour(m, m.miners()[0])).to_dict()["validators"]
+    assert top in [v["uid"] for v in asked]
+
+
+def test_a_subnet_without_epochs():
+    m = synthetic()
+    m.params.tempo = 0
+    with pytest.raises(ValueError, match="no epochs"):
+        forecast(m)

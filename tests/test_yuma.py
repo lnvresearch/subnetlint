@@ -53,3 +53,9 @@ def test_empty_inputs_do_not_crash():
 def test_replay_on_synthetic_matches_itself():
     r = replay(synthetic(seed=6))
     assert r["incentive_pearson"] > 0.999
+
+
+def test_kappa_zero_takes_the_highest_weight():
+    from subnetlint.sim.epoch import weighted_median
+    w = np.array([[0.2, 0.8], [0.5, 0.5], [0.9, 0.1]])
+    assert weighted_median(np.array([0.2, 0.5, 0.3]), w, 0.0).tolist() == [0.9, 0.8]

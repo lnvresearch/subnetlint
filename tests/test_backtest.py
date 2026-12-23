@@ -140,3 +140,46 @@ def test_backtest_reads_the_epochs_it_needs(monkeypatch, capsys):
     assert "Nothing to compare" in B.render_backtest(dict(d, updates=[]))
     with pytest.raises(ValueError):
         B.backtest(7, epochs=0)
+
+
+def test_validators_that_are_already_there_are_not_moved_again():
+    """Others voted the present scores, one validator is behind. Its good update must not look like a loss of trust."""
+    m, new = agreed()
+    v = m.validators()
+    uid = int(v[-1])
+    target = np.zeros(m.n)
+    for u, w in new.items():
+        target[u] = w
+    target /= target.sum()
+    m.weights[v[:-1]] = target
+    assert forecast(m, uid=uid, weights=new, current=new).new.validator_trust[uid] > 0.999
+    m.weights[v[:-1]] = 0.5 * target + 0.5 * m.weights[uid]                  # half of the way
+    moved, _ = move_market(m, uid, new)
+    assert np.allclose(moved.weights[v[:-1]], target, atol=1e-4)
+
+
+def test_expiring_validators_are_not_revived():
+    m, new = agreed()
+    v = m.validators()
+    m.params.activity_cutoff = 5000
+    m.last_epoch, m.last_update[:] = m.block, m.block - 20
+    m.last_update[v[1]] = m.block - 4900
+    fc = forecast(m, uid=int(v[-1]), weights=new, current=new)
+    assert fc.base.active_stake[v[1]] == 0 and fc.base.active_stake[v[0]] > 0
+
+
+def test_what_cannot_be_compared_is_named():
+    a, b = (load_snapshot(os.path.join(HERE, "backtest-sn101-%s.json.gz" % x)) for x in ("before", "after"))
+    assert B.cannot_compare(a, b) == ""
+    assert "Null consensus" in B.cannot_compare(a, replace(b, params=replace(b.params, consensus_mode="null")))
+    small = synthetic(n=40, validators=5)
+    assert "from 40 to 256" in B.cannot_compare(small, b) and B.compare(small, b) == []
+
+
+def test_the_summary_separates_copies_of_the_stand_in():
+    def row(before, forecast, actual, overlap):
+        return {"validator_trust": {"before": before, "forecast": forecast, "without_current": before, "actual": actual}, "overlap": overlap}
+    rows = [row(1, 1, 1, 1.0), row(1, 0.1, 0.1, 0.1), row(1, 0.5, 1, 0.5), row(1, 1, 0.2, 0.9)]
+    assert B.within(rows) == {"forecast": 2, "without_current": 2, "no_change": 2, "of": 4}
+    assert B.within([r for r in rows if r["overlap"] < B.SAME])["of"] == 3
+    assert B.falls(rows) == {"happened": 2, "foreseen": 1, "false_alarms": 1}
