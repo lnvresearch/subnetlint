@@ -1,0 +1,141 @@
+"""The JSON-RPC client against a real HTTP server on localhost."""
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from subnetlint import chain as C
+
+
+class Node:
+    """Answers with the status codes in ``script``, then with 200. Counts connections."""
+
+    def __init__(self, script=(), headers=None, drop=False):
+        self.script, self.headers, self.drop, self.connections, self.requests = list(script), headers or {}, drop, 0, 0
+        node = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                node.connections += 1
+                super().setup()
+
+            def do_POST(self):
+                node.requests += 1
+                req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                status = node.script.pop(0) if node.script else 200
+                body = json.dumps({"id": req["id"], "result": req["method"]}).encode()
+                self.send_response(status)
+                for k, v in dict(node.headers, **{"Content-Length": str(len(body))}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body)
+                if node.drop:                       # hang up without announcing it
+                    self.close_connection = True
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d" % self.server.server_port
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def node(monkeypatch):
+    made = []
+    monkeypatch.setenv("no_proxy", "*")
+
+    def make(*a, **k):
+        made.append(Node(*a, **k))
+        return made[-1]
+    yield make
+    for n in made:
+        n.close()
+
+
+@pytest.fixture
+def naps(monkeypatch):
+    slept = []
+    monkeypatch.setattr(C.time, "sleep", slept.append)
+    return slept
+
+
+def test_one_connection_serves_many_calls(node):
+    n = node()
+    c = C.Client(n.url)
+    assert [c.call("a"), c.call("b"), c.call("c")] == ["a", "b", "c"]
+    assert n.connections == 1 and c.network == "custom"
+
+
+def test_a_closed_idle_connection_is_reopened_without_waiting(node, naps):
+    n = node(drop=True)
+    c = C.Client(n.url)
+    assert [c.call("a"), c.call("b"), c.call("c")] == ["a", "b", "c"]
+    assert naps == []
+
+
+def test_a_busy_node_is_asked_again_and_the_user_is_told(node, naps):
+    said = []
+    c = C.Client(node([429, 503]).url, on_wait=said.append)
+    assert c.call("x") == "x"
+    assert naps == [2.0, 4.0] and "429" in said[0]
+
+
+def test_retry_after_is_respected(node, naps):
+    assert C.Client(node([429], {"Retry-After": "7"}).url).call("x") == "x"
+    assert naps == [7.0]
+
+
+def test_a_wrong_address_fails_at_once(node):
+    t = time.time()
+    with pytest.raises(C.RpcError, match="cannot reach 127.0.0.1"):
+        C.Client("http://127.0.0.1:9").call("x")
+    with pytest.raises(C.RpcError, match="cannot reach .*404"):
+        C.Client(node([404, 404]).url).call("x")
+    assert time.time() - t < 5
+
+
+def test_a_misspelt_network_is_refused_before_any_request():
+    for bad in ("finny", "wss://entrypoint-finney.opentensor.ai", "http://"):
+        with pytest.raises(ValueError, match="unknown network"):
+            C.Client(bad)
+
+
+class _Chain:
+    """A node that has dropped its old state."""
+
+    def __init__(self, network="finney", **kw):
+        self.network, self.timeout, self.retries, self.on_wait = network, 1, 1, None
+        self.source = network
+
+    def head(self):
+        return "0xtop", 1000
+
+    def call(self, method, params):
+        return "%s@%d" % (self.source, params[0])
+
+    def one(self, key, at):
+        if at == "finney@10" or at == "test@10":
+            raise C.RpcError("state already discarded")
+
+
+def test_an_old_block_comes_from_an_archive_node(monkeypatch):
+    monkeypatch.setattr(C, "Client", _Chain)
+    c, at, block = C.pinned(_Chain(), 10)
+    assert (at, block, c.network) == ("archive@10", 10, "finney")
+    assert C.pinned(_Chain(), 990)[1] == "finney@990" and C.pinned(_Chain())[1:] == ("0xtop", 1000)
+    with pytest.raises(C.RpcError):
+        C.pinned(_Chain("test"), 10)
+    with pytest.raises(ValueError, match="not finalized"):
+        C.pinned(_Chain(), 1001)
+    with pytest.raises(ValueError, match="bad block"):
+        C.pinned(_Chain(), -5)

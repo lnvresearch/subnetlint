@@ -34,12 +34,25 @@ def _render(rep, fmt: str, color: bool, verbose: bool, width: int = 0) -> str:
     return render_text(rep, color=color, verbose=verbose, width=width)
 
 
+def _say(text: str) -> None:
+    print("subnetlint: " + text, file=sys.stderr, flush=True)
+
+
+def _client(args) -> Client:
+    return Client(args.network, on_wait=_say)
+
+
 def _load(args):
+    block = getattr(args, "block", None)
     if getattr(args, "snapshot", None):
+        if block is not None:
+            raise ValueError("--block reads the chain, --snapshot does not: give one of them")
         return load_snapshot(args.snapshot)
     if args.netuid is None:
         raise SystemExit("error: give --netuid N or --snapshot FILE")
-    return fetch_metagraph(args.netuid, args.network)
+    if sys.stderr.isatty():
+        _say("reading subnet %d from %s, takes a few seconds" % (args.netuid, args.network))
+    return fetch_metagraph(args.netuid, client=_client(args), block=block)
 
 
 def cmd_scan(args) -> int:
@@ -61,24 +74,25 @@ def cmd_scan(args) -> int:
 
 
 def cmd_snapshot(args) -> int:
-    m = fetch_metagraph(args.netuid, args.network)
+    m = _load(args)
     save_snapshot(m, args.out)
     print("saved subnet %d at block %d (%d neurons) to %s" % (m.netuid, m.block, m.n, args.out), file=sys.stderr)
     return 0
 
 
 def cmd_list(args) -> int:
-    nets = Client(args.network).list_netuids()
+    nets = _client(args).list_netuids()
     print(" ".join(str(n) for n in nets))
     return 0
 
 
 def cmd_survey(args) -> int:
-    ids = [int(x) for x in args.netuids.split(",")] if args.netuids else Client(args.network).list_netuids()
+    c = _client(args)
+    ids = [int(x) for x in args.netuids.split(",")] if args.netuids else [u for u in c.list_netuids() if u]
     rows = []
     for u in ids:
         try:
-            m = fetch_metagraph(u, args.network)
+            m = fetch_metagraph(u, client=c, block=args.block)
         except (RpcError, KeyError, ValueError) as ex:
             print("subnet %d: skipped (%s)" % (u, str(ex)[:80]), file=sys.stderr)
             continue
@@ -115,9 +129,13 @@ def cmd_forecast(args) -> int:
     weights = load_weights(args.weights) if args.weights else None
     if args.min_vtrust is not None and args.uid is None:
         raise ValueError("--min-vtrust needs --uid")
+    if weights is not None and args.uid is None:
+        raise ValueError("say whose weights these are: --uid UID or hotkey")
+    if args.mechanism is not None and weights is None:
+        raise ValueError("--mechanism says which mechanism --weights are for: give both")
     m = _load(args)
     uid = find_uid(m, args.uid) if args.uid is not None else None
-    fc = forecast(m, settings, uid, weights, args.epochs)
+    fc = forecast(m, settings, uid, weights, args.epochs, args.mechanism)
     _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
     if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
         print("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust), file=sys.stderr)
@@ -129,7 +147,7 @@ def cmd_replay(args) -> int:
     if (args.snapshot is None) == (args.netuid is None):
         raise ValueError("give a snapshot file or --netuid N")
     if args.netuid is not None:
-        r = replay_live(args.netuid, args.network)
+        r = replay_live(args.netuid, client=_client(args))
         print("epoch of subnet %d at block %d, recomputed from block %d (%s%s, %d uids)" % (
             r["netuid"], r["epoch_block"], r["epoch_block"] - 1, "Yuma3" if r["yuma3"] else r["consensus_mode"].capitalize(),
             " + liquid alpha" if r["liquid_alpha"] else "", r["uids"]))
@@ -137,7 +155,7 @@ def cmd_replay(args) -> int:
             print("  %-16s largest difference %d/65535, uids off by more than 1/65535: %d" % (
                 k, r[k]["max_diff"], r[k]["uids_off_by_more_than_1"]))
         if (r["mechanisms"] or 1) > 1:
-            print("  the subnet has %d mechanisms: only the incentive of the first can be compared" % r["mechanisms"])
+            print("  the subnet has %d mechanisms: incentive is compared for each, the rest as the chain blends them" % r["mechanisms"])
         return 0
     m = load_snapshot(args.snapshot)
     r = replay(m)
@@ -166,8 +184,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     net = argparse.ArgumentParser(add_help=False)
     net.add_argument("--network", default="finney", help="finney, test, lite, archive, or a node HTTP(S) URL (default: finney)")
+    past = argparse.ArgumentParser(add_help=False)
+    past.add_argument("--block", type=int, metavar="N", help="read the chain as it was at this block (default: now)")
 
-    s = sub.add_parser("scan", parents=[net], help="lint one subnet (live or from a snapshot)")
+    s = sub.add_parser("scan", parents=[net, past], help="lint one subnet (live or from a snapshot)")
     s.add_argument("--netuid", type=int)
     s.add_argument("--snapshot", help="lint a recorded snapshot instead of querying the chain")
     s.add_argument("--previous", help="older snapshot of the same subnet: enables lagged-copy detection")
@@ -182,7 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-v", "--verbose", action="store_true", help="show remediation hints in text output")
     s.set_defaults(fn=cmd_scan)
 
-    s = sub.add_parser("snapshot", parents=[net], help="record a subnet metagraph to a file")
+    s = sub.add_parser("snapshot", parents=[net, past], help="record a subnet metagraph to a file")
     s.add_argument("--netuid", type=int, required=True)
     s.add_argument("-o", "--out", required=True)
     s.set_defaults(fn=cmd_snapshot)
@@ -190,7 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("list", parents=[net], help="list subnet ids on the network")
     s.set_defaults(fn=cmd_list)
 
-    s = sub.add_parser("survey", parents=[net], help="lint many subnets and print one line each")
+    s = sub.add_parser("survey", parents=[net, past], help="lint many subnets and print one line each")
     s.add_argument("--netuids", help="comma separated; default: all")
     s.add_argument("--save-dir")
     s.add_argument("--json", help="write full reports to this JSON file")
@@ -207,13 +227,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save")
     s.set_defaults(fn=cmd_sim)
 
-    s = sub.add_parser("forecast", parents=[net], help="compute the next epoch, optionally with other weights or settings",
+    s = sub.add_parser("forecast", parents=[net, past], help="compute the next epoch, optionally with other weights or settings",
                        description="Compute what the next epoch pays from the subnet's current state. With --weights or --set, "
                                    "compute it again with that change and show the difference. Nothing is sent to the chain.")
     s.add_argument("--netuid", type=int)
     s.add_argument("--snapshot", help="use a recorded snapshot (0.3.0 or later) instead of the chain")
     s.add_argument("--uid", help="validator uid or hotkey the weights belong to")
     s.add_argument("--weights", metavar="FILE", help='JSON: {"uids": [...], "weights": [...]} or {"uid": weight, ...}')
+    s.add_argument("--mechanism", type=int, metavar="K", help="mechanism the weights are for, if several of them pay")
     s.add_argument("--set", action="append", metavar="NAME=VALUE", help="repeatable, for example --set yuma3=on --set kappa=0.6")
     s.add_argument("--epochs", type=int, default=1, help="look this many epochs ahead, with weights unchanged (default 1)")
     s.add_argument("--min-vtrust", type=float, help="exit with status 2 if --uid ends below this validator trust")
@@ -235,6 +256,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # One Arweave id in 64 starts with "-". The space keeps argparse from taking it for an option.
+    argv = [" " + a if a[:1] == "-" and archive.TXID.match(a) else a for a in (sys.argv[1:] if argv is None else argv)]
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)

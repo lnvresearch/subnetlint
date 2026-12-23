@@ -58,6 +58,27 @@ def test_previous_snapshot_flag(tmp_path, capsys):
     assert any(f["code"] == "SL302" for f in json.loads(capsys.readouterr().out)["findings"])
 
 
+def test_mistakes_are_reported_before_the_chain_is_read(tmp_path, capsys, monkeypatch):
+    from subnetlint import cli
+    monkeypatch.setattr(cli, "fetch_metagraph", lambda *a, **k: pytest.fail("read the chain"))
+    w = str(tmp_path / "w.json")
+    with open(w, "w") as fh:
+        fh.write('{"3": 1}')
+    for args, text in ((["scan", "--netuid", "1", "--network", "finny"], "unknown network 'finny'"),
+                       (["forecast", "--netuid", "1", "--weights", w], "--uid"),
+                       (["forecast", "--netuid", "1", "--mechanism", "1"], "--mechanism"),
+                       (["scan", "--snapshot", w, "--block", "5"], "--block")):
+        assert main(args) == 1
+        assert text in capsys.readouterr().err
+
+
+def test_root_is_refused(capsys, monkeypatch):
+    from subnetlint import chain, cli
+    monkeypatch.setattr(chain.Client, "head", lambda self: ("0x", 5))
+    assert cli.main(["scan", "--netuid", "0"]) == 1
+    assert "root network" in capsys.readouterr().err
+
+
 def test_scan_requires_target():
     with pytest.raises(SystemExit):
         main(["scan"])

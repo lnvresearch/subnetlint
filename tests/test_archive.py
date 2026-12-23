@@ -111,6 +111,13 @@ def test_push_then_verify_ok_and_tags(tmp_path, snaps, keyfile, monkeypatch, cap
     assert main(["archive", "verify", out + "/manifest.published.json"]) == 0
 
 
+def test_an_id_may_start_with_a_dash(monkeypatch):
+    tid, seen = "-" + "a" * 42, []
+    monkeypatch.setattr(archive, "cmd_verify", lambda args: seen.append(args.manifest) or 0)
+    assert main(["archive", "verify", tid, "--netuid", "11"]) == 0
+    assert seen == [tid]
+
+
 def test_verify_detects_flipped_byte(tmp_path, snaps, keyfile, monkeypatch, capsys):
     net = Net(monkeypatch)
     _, state = publish(tmp_path, snaps, keyfile, net)

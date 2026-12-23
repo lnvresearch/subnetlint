@@ -442,7 +442,7 @@ def add_parser(sub) -> None:
     s.add_argument("--dry-run", action="store_true", help="sign and check sizes, upload nothing")
     s.set_defaults(fn=cmd_push)
     s = a.add_parser("verify", help="download, re-lint and compare against a manifest (no key needed)")
-    s.add_argument("manifest", help="transaction id or local manifest file")
+    s.add_argument("manifest", type=str.strip, help="transaction id or local manifest file")
     s.add_argument("--netuid", type=int, action="append")
     s.add_argument("--gateway", default=GATEWAY)
     s.add_argument("--check-chain", action="store_true", help="also compare block hashes with a public node")
