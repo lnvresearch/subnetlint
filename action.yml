@@ -58,7 +58,11 @@ runs:
       run: |
         lint="$RUNNER_TEMP/subnetlint/bin/subnetlint"
         opts=(--ignore "$IGNORE")
-        if [ -n "$BASELINE" ]; then opts+=(--baseline "$BASELINE"); fi
+        if [ -n "$BASELINE" ]; then            # a copy, because the baseline may have the name of the report written below
+          cp -- "$BASELINE" "$RUNNER_TEMP/subnetlint-baseline.json"
+          opts+=(--baseline "$RUNNER_TEMP/subnetlint-baseline.json")
+        fi
+        rm -f subnetlint-snapshot.json.gz subnetlint-report.html subnetlint-report.json      # from an earlier use in this job
         "$lint" snapshot --netuid "$NETUID" --network "$NETWORK" -o subnetlint-snapshot.json.gz
         "$lint" scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format html -o subnetlint-report.html
         "$lint" scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format json -o subnetlint-report.json
