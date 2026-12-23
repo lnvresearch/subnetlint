@@ -6,10 +6,6 @@ from ..findings import Finding
 from .stats import share
 
 
-def _sev_by_share(s: float) -> str:
-    return "high" if s >= 0.1 else "medium" if s >= 0.01 else "low"
-
-
 def check_null(m, cfg):
     """Null consensus: only the validator with the most stake counts, so only its weights are worth checking."""
     u = int(np.argmax(m.stake))
@@ -50,7 +46,8 @@ def check(m, cfg):
     met["stale_stake_share"] = float(st[stale].sum())
     if stale.any() and m.stake[v][stale].sum() > 0:
         s = float(st[stale].sum())
-        sev = "high" if (stale.all() or s >= 0.25) else _sev_by_share(s)
+        high = 0.25 if m.owner_uids is not None else 0.1            # snapshots before 0.3.0 are judged as they were then
+        sev = "high" if stale.all() or s >= high else "medium" if s >= 0.01 else "low"
         f.append(Finding("SL201", sev,
                          "%d of %d validators have not set weights for more than %d blocks, holding %.1f%% of validator stake."
                          % (stale.sum(), len(v), p.activity_cutoff * cfg.stale_blocks_factor, 100 * s), [int(u) for u in v[stale]],

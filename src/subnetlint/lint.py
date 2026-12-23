@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 
 import numpy as np
 
@@ -14,6 +14,8 @@ from .model import Metagraph
 
 # Rules about particular validators: if none of them is the same, it is a different finding.
 PER_GROUP = {"SL101", "SL103", "SL105", "SL301", "SL302"}
+# Rules about what single validators do: one more of them, with 1% or more of the validator stake, is worse than the baseline.
+PER_VALIDATOR = {"SL201", "SL202", "SL203", "SL204", "SL206", "SL601"}
 # The number in a finding's data that says how bad it is, 0 to 1. Up by WORSE_BY or more, a finding is worse than its baseline.
 EXTENT = {"SL101": "top1_share", "SL102": "top1_share", "SL103": "top1_share", "SL104": "share", "SL106": "missing", "SL201": "stake_share",
           "SL202": "stake_share", "SL203": "stake_share", "SL206": "stake_share", "SL301": "stake_share", "SL401": "share",
@@ -30,6 +32,7 @@ class Report:
     score: int
     previous_block: Optional[int] = None
     baseline: Optional[List[Dict[str, Any]]] = None     # findings accepted earlier, see new_findings()
+    ignored: FrozenSet[str] = frozenset()
 
     @property
     def grade(self) -> str:
@@ -63,12 +66,15 @@ class Report:
     def new_findings(self) -> List[Finding]:
         """Findings that are not in the baseline, or are worse than there. All of them without a baseline.
 
-        Worse means a higher severity, or a share (``EXTENT``) that is 10 percentage points or more above the accepted one.
+        Worse means a higher severity, a share (``EXTENT``) that is 10 percentage points or more above the accepted one, or
+        another validator behind it.
         """
         return [f for f in self.findings if self.baseline is None or not self._known(f)]
 
     def _known(self, f: Finding) -> bool:
-        keys = {self.metagraph.hotkeys[u] for u in f.uids}
+        m = self.metagraph
+        keys = {m.hotkeys[u] for u in f.uids}
+        stake = dict(zip(m.hotkeys, m.stake / max(float(m.stake[m.raters()].sum()), 1e-30)))
         extent = f.data.get(EXTENT.get(f.code, ""))
 
         def grown(b: Dict[str, Any]) -> bool:
@@ -78,11 +84,12 @@ class Report:
         return any(b["code"] == f.code and sev_rank(b["severity"]) >= sev_rank(f.severity) and not grown(b)
                    and (b.get("data") or {}).get("mechanism") == f.data.get("mechanism")
                    and (f.code not in PER_GROUP or keys & set(b.get("hotkeys", [])))
+                   and (f.code not in PER_VALIDATOR or all(stake[k] < 0.01 for k in keys - set(b.get("hotkeys", []))))
                    for b in self.baseline or [])
 
     def resolved(self) -> List[str]:
         """Rule codes in the baseline that no longer fire."""
-        return sorted({b["code"] for b in self.baseline or []} - {f.code for f in self.findings})
+        return sorted({b["code"] for b in self.baseline or []} - {f.code for f in self.findings} - self.ignored)
 
 
 def load_baseline(path: str, netuid: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -102,7 +109,7 @@ def load_baseline(path: str, netuid: Optional[int] = None) -> List[Dict[str, Any
 
 def lint(m: Metagraph, prev: Optional[Metagraph] = None, config: Optional[Config] = None,
          baseline: Optional[List[Dict[str, Any]]] = None, ignore: Iterable[str] = ()) -> Report:
-    cfg = config or Config()
+    cfg, ignore = config or Config(), set(ignore)
     m.validate()
     findings: List[Finding] = []
     metrics: Dict[str, Any] = {"neurons": m.n, "validators": int(m.validator_permit.sum())}
@@ -140,11 +147,11 @@ def lint(m: Metagraph, prev: Optional[Metagraph] = None, config: Optional[Config
     add(miners.check(m, cfg))
     copy = any(x.code in ("SL301", "SL302") for x in findings)
     add(params.check(m, cfg, copy))
-    findings = [x for x in findings if x.code not in set(ignore)]
+    findings = [x for x in findings if x.code not in ignore]
     # The same problem in two mechanisms is one problem.
     lost: Dict[str, Dict[Optional[int], int]] = {}
     for x in findings:
         per = lost.setdefault(x.code, {})
         per[x.data.get("mechanism")] = per.get(x.data.get("mechanism"), 0) + DEDUCT[x.severity]
     score = max(0, 100 - sum(max(per.values()) for per in lost.values()))
-    return Report(m, findings, metrics, int(score), prev.block if prev else None, baseline)
+    return Report(m, findings, metrics, int(score), prev.block if prev else None, baseline, frozenset(ignore))

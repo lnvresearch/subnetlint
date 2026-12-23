@@ -43,9 +43,10 @@ def _split(m, met):
     daily = m.alpha_per_day()[0]
     return [Finding("SL106", "high" if miners < MINER_SLOT / 10 else "medium" if miners < MINER_SLOT / 2 else "low",
                     "%s of the subnet's emission is set aside for miners (standard: 41%%), %s; validators get %.0f%%, the owner %.0f%%, and "
-                    "%.0f%% is burned or recycled before anybody is paid."
+                    "%.0f%% is burned or recycled before anybody is paid.%s"
                     % ("None" if miners < 0.0005 else "%.0f%%" % (100 * miners), "about {:,.0f} alpha a day".format(daily),
-                       100 * vals, 100 * owner, 100 * (burn + recycle)), [],
+                       100 * vals, 100 * owner, 100 * (burn + recycle),
+                       " %.0f%% buys services (gamma) of other subnets." % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else ""), [],
                     {"miners": round(miners, 4), "missing": round(max(0.0, 1.0 - miners / MINER_SLOT), 4), "validators": round(vals, 4),
                      "owner": round(owner, 4), "burned": round(burn + recycle, 4)})]
 

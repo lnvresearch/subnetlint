@@ -101,3 +101,36 @@ def test_a_baseline_of_another_subnet_is_refused(scan, tmp_path):
 
 def test_fail_on_none_only_reports(scan):
     assert scan(synthetic(scenarios=["whale"]), "--fail-on", "none")[0] == 0
+
+
+def silent(*who):
+    m = synthetic(seed=2)
+    v = m.validators()[np.argsort(-m.stake[m.validators()])]
+    m.owner_uids, m.last_update[:] = [], m.block - 10
+    m.last_update[v[list(who)]] = m.block - m.params.activity_cutoff - 5
+    return m
+
+
+def test_another_silent_validator_is_worse_and_one_less_is_not():
+    def new(m, base):
+        return "SL201" in {f.code for f in lint(m, baseline=lint(base).to_dict()["findings"]).new_findings()}
+
+    assert not new(silent(1), silent(1)) and new(silent(2), silent(1))
+    assert new(silent(1, 4), silent(1)) and not new(silent(4), silent(1, 4))
+
+
+def test_ignored_rules_are_not_called_resolved(scan, tmp_path):
+    base = str(tmp_path / "base.json")
+    m = synthetic(scenarios=["whale"])
+    scan(m, "--format", "json", "-o", base)
+    assert "resolved" not in scan(m, "--baseline", base, "--ignore", "SL101")[1].out
+
+
+@pytest.mark.parametrize("part,severity", [(0.005, "low"), (0.15, "medium"), (0.3, "high")])
+def test_severity_of_silent_validators_is_the_documented_one(part, severity):
+    m = silent(1)
+    v = m.validators()
+    who = v[np.argsort(-m.stake[v])][1]
+    rest = m.stake[v].sum() - m.stake[who]
+    m.stake[who] = rest * part / (1 - part)
+    assert next(f for f in lint(m).findings if f.code == "SL201").severity == severity

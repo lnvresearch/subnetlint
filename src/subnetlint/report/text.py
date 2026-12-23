@@ -44,7 +44,7 @@ def line_width() -> int:
 
 
 def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0) -> str:
-    width = width or line_width()
+    width = max(width or line_width(), 40)
     m = rep.metagraph
     c = (lambda s, k: COL[k] + s + RST) if color else (lambda s, k: s)
     b = (lambda s: BOLD + s + RST) if color else (lambda s: s)
@@ -98,7 +98,8 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
                                                 ", liquid alpha" if p.liquid_alpha else "") if p.consensus_mode else ""), width - 2, initial_indent="  ", subsequent_indent="  ")
     if m.emission_split is not None:
         burn, recycle, owner, vals, miners = (100 * x for x in m.emission_split)
-        L += textwrap.wrap("emission: %.0f%% for miners, %.0f%% for validators, %.0f%% for the owner, %.0f%% burned or recycled%s"
-                           % (miners, vals, owner, burn + recycle, "; {:,.0f} alpha a day in all".format(7200 * m.alpha_per_block) if m.alpha_per_block else ""),
+        L += textwrap.wrap("emission: %.0f%% for miners, %.0f%% for validators, %.0f%% for the owner, %.0f%% burned or recycled%s%s"
+                           % (miners, vals, owner, burn + recycle,
+                              ", %.0f%% for services (gamma) of other subnets" % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else "", "; {:,.0f} alpha a day in all".format(7200 * m.alpha_per_block) if m.alpha_per_block else ""),
                            width - 2, initial_indent="  ", subsequent_indent="  ")
     return "\n".join(L) + "\n"

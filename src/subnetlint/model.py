@@ -203,6 +203,11 @@ class Metagraph:
     def null_consensus(self) -> bool:
         return self.params.consensus_mode == "null"
 
+    @property
+    def emission_elsewhere(self) -> float:
+        """The part of the emission that the owner gives to other subnets' gamma. The five parts of the split leave it out."""
+        return 0.0 if self.emission_split is None else max(0.0, 1.0 - sum(self.emission_split))
+
     def alpha_per_day(self) -> Tuple[float, float]:
         """What the subnet sets aside a day, in its own token, for all its miners and for all its validators.
 
@@ -220,16 +225,37 @@ class Metagraph:
         return self.block - self.registered_at
 
     def validate(self) -> None:
-        n = self.n
+        n, p = self.n, self.params
+        needed = ["tempo", "immunity_period", "activity_cutoff", "min_allowed_weights", "weights_rate_limit"]
+        if p.consensus_mode is not None:
+            needed += ["kappa", "bonds_penalty", "bonds_moving_avg", "alpha_low", "alpha_high", "alpha_steepness"]
+        for name in needed:
+            if isinstance(getattr(p, name), bool) or not isinstance(getattr(p, name), (int, float)):
+                raise ValueError("parameter %s is %r, not a number" % (name, getattr(p, name)))
+        if not n:
+            raise ValueError("no neurons")
+        for name in ("block", "last_epoch", "pending_epoch"):
+            if not isinstance(getattr(self, name), int) and (name == "block" or getattr(self, name) is not None):
+                raise ValueError("%s is %r, not a block number" % (name, getattr(self, name)))
         for name in ("stake", "incentive", "dividends", "emission", "validator_trust",
                      "consensus", "validator_permit", "active", "last_update", "registered_at"):
             a = getattr(self, name)
             if a.shape != (n,):
                 raise ValueError("%s has shape %s, expected (%d,)" % (name, a.shape, n))
+            if not np.isfinite(a).all():
+                raise ValueError("%s has values that are not numbers" % name)
         if self.weights.shape != (n, n):
             raise ValueError("weights has shape %s, expected (%d, %d)" % (self.weights.shape, n, n))
         if len(self.mechanisms) != len(self.mechanism_split) or len(self.mechanisms) == 1:
             raise ValueError("mechanisms and mechanism_split must list every mechanism, or be empty if there is one")
+        if len(self.hotkeys) != n or len(self.axons) != n:
+            raise ValueError("%d hotkeys and %d axons for %d uids" % (len(self.hotkeys), len(self.axons), n))
+        for u in [*(self.owner_uids or []), *([] if self.owner_uid is None else [self.owner_uid])]:
+            if not isinstance(u, int) or not 0 <= u < n:
+                raise ValueError("owner uid %r does not exist" % (u,))
+        if self.emission_split is not None and not (len(self.emission_split) == 5 and all(
+                isinstance(x, (int, float)) and 0 <= x <= 1 for x in self.emission_split)):
+            raise ValueError("emission_split has to be five numbers from 0 to 1")
         for x in self.mechanisms:
             if x.weights.shape != (n, n) or not all(a.shape == (n,) for a in (x.last_update, x.incentive, x.consensus)):
                 raise ValueError("a mechanism does not have %d uids" % n)
@@ -330,6 +356,8 @@ def load_snapshot(path: str) -> Metagraph:
         pass                    # a missing or unreadable file is reported as such, everything below as a bad snapshot
     try:
         with opener(path, "rb") as fh:  # type: ignore[operator]
-            return Metagraph.from_dict(json.loads(fh.read().decode()))
+            m = Metagraph.from_dict(json.loads(fh.read().decode()))
+        m.validate()
+        return m
     except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as ex:
         raise ValueError("%s is not a complete subnetlint snapshot (%s: %s)" % (path, type(ex).__name__, str(ex)[:120])) from ex
