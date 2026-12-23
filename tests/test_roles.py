@@ -61,3 +61,23 @@ def test_never_voted_needs_both_no_update_and_no_weights():
     m.weights[30, 5] = 1.0
     assert not m.never_voted()[30]
     assert np.flatnonzero(m.never_voted() & m.validator_permit).tolist() == [31]
+
+
+def test_one_loose_follower_does_not_hide_an_identical_group():
+    from subnetlint.metrics.weight_copy import identical_core
+    m = synthetic(seed=1, scenarios=["copier"])
+    m.owner_uids = []
+    v = m.validators()
+    m.weights[v[1:4]] = m.weights[v[0]]
+    loose = m.weights[v[0]].copy()
+    top = np.argsort(-loose)[:2]
+    loose[top[0]] *= 1.35
+    m.weights[v[4]] = loose / loose.sum()
+    m.stake[v[:4]] = m.stake[v].max() * 2
+    f = max((f for f in lint(m).findings if f.code == "SL301"), key=lambda f: f.data["stake_share"])
+    assert int(v[4]) in f.uids and f.data["min_cosine"] < 0.999
+    assert f.severity == "high" and set(map(int, v[:4])) <= set(f.data["identical_uids"]) and int(v[4]) not in f.data["identical_uids"]
+    assert "identical" in f.message
+    sim = np.array([[1, 0.9995, 0.9985], [0.9995, 1, 0.9995], [0.9985, 0.9995, 1]])     # not transitive
+    assert identical_core(sim, np.array([0.1, 0.2, 0.3])) == [1, 2]
+    assert identical_core(np.eye(3), np.ones(3)) == []

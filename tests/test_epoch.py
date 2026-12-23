@@ -185,3 +185,19 @@ def test_replay_live_falls_back_to_an_archive_node(monkeypatch):
     seen = _serve(monkeypatch, *_epoch_pair(), broken=("finney",))
     assert replay_live(1)["incentive"]["max_diff"] == 0
     assert seen == [("finney", "0x999"), ("archive", "0x999"), ("archive", "0x1000")]
+
+
+def test_forecast_expects_regular_voters_to_vote_again():
+    """With an activity cutoff of one epoch, everybody's last vote is too old at the next epoch unless they vote again."""
+    m = synthetic(seed=3)
+    m.params.activity_cutoff = m.params.tempo
+    m.last_epoch = m.block
+    v = m.validators()
+    m.last_update[v] = m.block - 50
+    assert run_epoch(m).active_stake.sum() == 0                # nobody votes again: what the chain would do
+    assert (run_epochs(m, 1).active_stake[v] > 0).all()
+    assert (run_epochs(m, 5).active_stake[v] > 0).all()
+    m.params.activity_cutoff = 2 * m.params.tempo + 50
+    m.last_update[v[0]] = m.block - 2 * m.params.tempo         # skipped an epoch already: it is about to fall silent
+    r = run_epochs(m, 1)
+    assert r.active_stake[v[0]] == 0 and (r.active_stake[v[1:]] > 0).all()

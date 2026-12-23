@@ -110,10 +110,21 @@ def blend(parts: Sequence[EpochResult], split: Sequence[float]) -> EpochResult:
         active_stake=np.sum([s * r.active_stake for r, s in zip(parts, split)], axis=0), mechanisms=list(parts))
 
 
-def run_epoch(m: Metagraph, block: Optional[int] = None) -> EpochResult:
-    """What the epoch at ``block`` (default: the next one) pays, if nothing else changes on chain first."""
+def regular_voters(m: Metagraph) -> np.ndarray:
+    """Uids that voted within one epoch (or one rate limit, if that is longer) before the last epoch, or since."""
+    if not m.last_epoch:
+        return np.zeros(m.n, dtype=bool)
+    rhythm = min(max(m.params.tempo, m.params.weights_rate_limit), m.params.activity_cutoff)
+    return m.last_update + rhythm >= m.last_epoch
+
+
+def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = False) -> EpochResult:
+    """What the epoch at ``block`` (default: the next one) pays, if nothing else changes on chain first.
+
+    With ``keep_voting``, validators that vote every epoch are assumed to do so again in time, with the same weights.
+    """
     if m.mechanisms:
-        return blend([run_epoch(m.mechanism(k), next_epoch_block(m) if block is None else block)
+        return blend([run_epoch(m.mechanism(k), next_epoch_block(m) if block is None else block, keep_voting)
                       for k in range(len(m.mechanisms))], m.mechanism_split)
     p = m.params
     if m.bonds is None or p.consensus_mode is None:
@@ -141,7 +152,10 @@ def run_epoch(m: Metagraph, block: Optional[int] = None) -> EpochResult:
     stake = np.where(m.stake >= (p.stake_threshold or 0.0), m.stake, 0.0)
     if owner is not None:
         stake[owner] = m.stake[owner]
-    stake[~permit | (m.last_update + p.activity_cutoff < block)] = 0.0
+    silent = m.last_update + p.activity_cutoff < block
+    if keep_voting:
+        silent &= ~regular_voters(m)
+    stake[~permit | silent] = 0.0
     W[~permit] = 0.0
     W = W / np.where(W.sum(1) > 0, W.sum(1), 1.0)[:, None]
     bonds = m.bonds.copy()
@@ -156,7 +170,7 @@ def run_epochs(m: Metagraph, epochs: int = 1) -> EpochResult:
         raise ValueError("epochs must be at least 1")
     for i in range(epochs):
         block = next_epoch_block(m)
-        r, passed = run_epoch(m, block), block - m.block
+        r, passed = run_epoch(m, block, keep_voting=True), block - m.block
         mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=x.last_update + passed)
                  for x, q in zip(m.mechanisms, r.mechanisms)]
         m = replace(m, bonds=r.bonds, consensus=r.consensus, last_epoch=block, pending_epoch=None, block=block,
