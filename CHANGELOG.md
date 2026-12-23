@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.4.0 (2026-12-23)
+
+**Wrong in 0.3.0, now fixed**
+
+* **`forecast --weights` cried wolf.** It compared new weights with the ones other validators had set an epoch or more ago. When
+  miners' scores move, all validators move, and against old weights a good update looks like a loss of trust. On 274 past
+  updates the forecast trust was within 0.05 of what happened on only 42%. With the new option `--current` it is 88%.
+* **Miners with a validator permit were judged as validators.** The chain gives permits to the uids with the most stake, and on
+  68 subnets some of those are miners. Their pay counted as "kept by validators" (SL104), their missing votes as stale weights
+  (SL201), and they were left out of miner concentration (SL102). What a uid does decides now, not the permit. A validator that
+  has a permit and never voted is SL203.
+* **Subnets that pay through several mechanisms were judged by the first one only.** There are 10. On subnet 44, which pays
+  through the second, every finding about miners was false.
+* **SL301 missed groups.** One loosely similar validator could hide a group with identical weights. It can now report *high*
+  where it was silent or lower before.
+* **Forecasts on subnets whose activity cutoff is one epoch** said that nobody votes. Validators that voted in the last epoch
+  are now expected to vote again.
+* A brief network failure in the middle of a scan or survey is retried instead of reported as a wrong address.
+* `archive verify` took ids that start with a dash for an option.
+
+If you use `--baseline`, look at the new report once and commit a new baseline.
+
+**New**
+
+* `forecast --current FILE`: what your present code would set now. The market is assumed to move the way it does.
+* `subnetlint backtest`: repeat past weight updates of a subnet and compare the forecast with what happened.
+* `forecast` lists the weights above consensus and the trust each one costs, and says how many alpha a day are at stake.
+* `--block N` for `scan`, `snapshot`, `survey` and `forecast`: the chain as it was, from an archive node if need be.
+* `forecast --mechanism K`, for subnets with several. `replay` checks each of them.
+* `survey --html`: all subnets on one page. `survey --snapshots DIR` works from recorded files.
+* Subnet names in reports. Mistakes in options and files are reported before the chain is read.
+* Reading a subnet takes fewer, larger requests, and waits as long as a busy node asks for.
+* GitHub Action: runs in its own environment, writes a job summary, can be used more than once in a run. The report artifact is
+  now called `subnetlint-report-<netuid>`.
+* Snapshot format version 4. Older snapshots load and are judged as before.
+
 ## 0.3.0 (2026-12-22)
 
 **Wrong in earlier versions, now fixed**

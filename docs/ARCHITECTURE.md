@@ -8,14 +8,14 @@
    snapshot .json(.gz) <-+-> model.Metagraph (numpy arrays + Params)  <---- sim/gen.py (synthetic subnets)
                                    |                                          |
                                    v                                          v
-                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/epoch.py, forecast.py
+                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/epoch.py, forecast.py, backtest.py
                                    |                                          |
                                    v                                          v
                               lint.Report  <----------------------------- pytest plugin / testing.py
                           /        |         \
                    report/text  report/json  report/html (one subnet), report/overview (all of them)
                                    |
-                                  cli.py  (scan, forecast, snapshot, list, survey, sim, replay, explain, archive)
+                                  cli.py  (scan, forecast, snapshot, list, survey, sim, replay, backtest, explain, archive)
 ```
 
 ## Design choices
@@ -79,18 +79,21 @@ nothing else on a subnet is touched.
 4. Update bonds, classic or Yuma3, with a fixed or liquid moving average and the bonds penalty. Dividends follow from
    bonds and incentive.
 5. Under Null consensus skip all of that: incentive is the top validator's row, dividends are stake.
-
 6. With several mechanisms, do this for each and blend the stored values by emission split, rounding down after every
    addition as the runtime does.
 
-A forecast adds one assumption: validators that voted within the last epoch vote again in time, with the weights they have now.
-Those that already skipped an epoch keep ageing towards the activity cutoff.
+A forecast adds two assumptions. Validators that voted within the last epoch vote again in time; those that already skipped an
+epoch keep ageing towards the activity cutoff. And the weights they vote are the ones they have now or, with `--current`, those
+weights moved the way your own code's weights moved: the difference between `--current` and what you have on chain is added to the
+row of every validator within the activity cutoff, which is then cut at zero and normalised. Disagreements between validators stay
+as they are.
 
 Not modelled: the mask for miners that registered after a weight commit that is still hidden.
 
 `subnetlint replay --netuid N` is the check: it reads the state one block before the subnet's last epoch, recomputes the
 epoch, and compares every uid with what the chain stored. `tests/test_epoch.py` does the same offline on recorded epochs.
-`forecast.py` runs the model on the current state, with and without a change. `sim/yuma.py` exposes the arithmetic on
+`forecast.py` runs the model on the current state, with and without a change. `backtest.py` checks the assumptions rather than
+the arithmetic: it takes the state from before a past weight update became possible, forecasts, and compares with what followed. `sim/yuma.py` exposes the arithmetic on
 plain arrays for unit tests.
 
 `sim/gen.py` creates synthetic subnets from named scenarios (`healthy`, `whale`, `copier`, `clones`, `stale`,
