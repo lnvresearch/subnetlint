@@ -196,3 +196,20 @@ def test_answers_that_make_no_sense_are_errors_of_the_node(answer):
     for read in (c.head, c.list_netuids, lambda: c.number("0x00"), lambda: c.query([b"a"], "0x00")):
         with pytest.raises(C.RpcError):
             read()
+
+
+def test_a_node_that_lacks_the_block_halfway_is_replaced_by_the_archive(monkeypatch):
+    asked = []
+
+    def read(c, netuid, at, block):
+        asked.append((c.url, c.network))
+        if c.url != C.ENDPOINTS["archive"]:
+            raise C.RpcError("state_queryStorageAt: {'code': 4003, 'message': 'UnknownBlock: State already discarded'}")
+        return "subnet"
+
+    monkeypatch.setattr(C, "_read", read)
+    monkeypatch.setattr(C.Client, "number", lambda self, at: 5)
+    assert C.fetch_metagraph(4, client=C.Client("finney"), at="0x01") == "subnet"
+    assert asked == [(C.ENDPOINTS["finney"], "finney"), (C.ENDPOINTS["archive"], "finney")]
+    with pytest.raises(C.RpcError, match="discarded"):              # another network has no such archive
+        C.fetch_metagraph(4, client=C.Client("test"), at="0x01")

@@ -119,8 +119,9 @@ def test_a_broken_snapshot_is_named_and_does_not_stop_a_survey(tmp_path, capsys)
         assert main(["scan", "--snapshot", odd]) == 1
         assert "c.json is not a complete subnetlint snapshot" in capsys.readouterr().err
     assert main(["scan", "--snapshot", cut]) == 1 and "b.json.gz is not a complete" in capsys.readouterr().err
-    assert main(["survey", "--snapshots", str(d), "--html", str(tmp_path / "o.html")]) == 0
+    assert main(["survey", "--snapshots", str(d), "--html", str(tmp_path / "o.html")]) == 1
     got = capsys.readouterr()
+    assert "2 of 3 subnets are missing" in got.err and (tmp_path / "o.html").exists()
     assert got.out.count("score") == 1 and got.err.count("skipped") == 2
     assert main(["scan", "--snapshot", str(tmp_path / "none.json")]) == 1 and "No such file" in capsys.readouterr().err
 

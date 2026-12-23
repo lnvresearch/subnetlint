@@ -291,7 +291,8 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
         k = pick_mechanism(m, mechanism)
         cur, _ = with_weights(start, uid, weights, k)
         notes += with_weights(then, uid, weights, k)[1]
-        changes.append("uid %d sets %d weights%s%s" % (uid, sum(w > 0 for w in weights.values()),
+        named = sum(w > 0 for w in weights.values())
+        changes.append("uid %d puts weight on %d uid%s%s%s" % (uid, named, "s" * (named != 1),
                                                        " in mechanism %d" % k if m.mechanisms else "",
                                                        " instead of what its current code would set now" if current is not None else ""))
         if current is None and not null:
@@ -345,7 +346,8 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
         if mine and cut and mine["validator_trust"]["changed"] < 0.95:
             L += ["", "WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)"] + ["  " + x for x in _t(cut[:5], [
                 ("uid", lambda r: str(r[0])), ("hotkey", lambda r: m.hotkeys[r[0]][:10] + ".."), ("yours%", lambda r: "%.2f" % (100 * r[1])),
-                ("consensus%", lambda r: "%.2f" % (100 * r[2])), ("trust lost", lambda r: "%.3f" % (r[1] - r[2]))])]
+                ("consensus%", lambda r: "%.2f" % (100 * r[2])), ("trust lost", lambda r: "%.3f" % (r[1] - r[2])),
+                ("", lambda r: "the owner's uid: a vote to burn" if r[0] in (m.owner_uids or []) else "")])]
             if len(cut) > 5:
                 L.append("  and %d more uids, together %.3f" % (len(cut) - 5, sum(w - c for _, w, c in cut[5:])))
     vals = d["validators"]

@@ -207,3 +207,16 @@ def test_updates_without_a_stand_in_are_counted(monkeypatch):
     assert len(B.compare(a, b)) == len(every)
     a.validator_trust[:] = 0.5                                       # nobody in consensus: nobody can stand in
     assert B.compare(a, b) == [] and B._updated(a, b) == every
+
+
+def test_the_example_in_the_readme(capsys):
+    """Subnet 91, uid 139, epochs at blocks 9652336 to 9656296: what the chain recorded, against a forecast from before."""
+    where = os.path.join(HERE, "..", "..", "examples", "real-event")
+    args = ["forecast", "--snapshot", os.path.join(where, "subnet-91.json.gz"), "--uid", "139", "--format", "json",
+            "--weights", os.path.join(where, "new.json"), "--current", os.path.join(where, "current.json"), "--epochs"]
+    for epoch, trust, dividends in ((1, 0.500, 0.0612), (3, 0.500, 0.0569), (6, 0.500, 0.0551), (12, 0.500, 0.0529)):
+        assert main(args + [str(epoch)]) == 0
+        mine = next(v for v in json.loads(capsys.readouterr().out)["validators"] if v["uid"] == 139)
+        assert mine["validator_trust"]["now"] > 0.999 and mine["validator_trust"]["changed"] == pytest.approx(trust, abs=1e-3)
+        assert mine["dividends"]["changed"] == pytest.approx(dividends, abs=0.003 if epoch == 1 else 0.0003)
+        assert mine["dividends"]["now"] == pytest.approx(0.096, abs=0.001)

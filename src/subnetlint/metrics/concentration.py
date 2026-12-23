@@ -37,7 +37,7 @@ def _split(m, met):
     """SL106: how much of the subnet's new alpha is meant for miners at all, before anybody's incentive is computed."""
     burn, recycle, owner, vals, miners = m.emission_split
     reach = miners * (1.0 - met.get("incentive_withheld", 0.0))
-    met.update(emission_to_miners=reach, emission_burned=burn + recycle)
+    met.update(emission_to_miners=reach, emission_burned=burn + recycle, emission_elsewhere=m.emission_elsewhere)
     if miners >= MINER_SLOT / 2 and burn + recycle < 0.1:
         return []
     daily = m.alpha_per_day()[0]
@@ -46,7 +46,7 @@ def _split(m, met):
                     "%.0f%% is burned or recycled before anybody is paid.%s"
                     % ("None" if miners < 0.0005 else "%.0f%%" % (100 * miners), "about {:,.0f} alpha a day".format(daily),
                        100 * vals, 100 * owner, 100 * (burn + recycle),
-                       " %.0f%% buys services (gamma) of other subnets." % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else ""), [],
+                       " %.0f%% buys service credits (gamma) of other subnets." % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else ""), [],
                     {"miners": round(miners, 4), "missing": round(max(0.0, 1.0 - miners / MINER_SLOT), 4), "validators": round(vals, 4),
                      "owner": round(owner, 4), "burned": round(burn + recycle, 4)})]
 

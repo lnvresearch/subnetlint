@@ -102,6 +102,6 @@ def test_bonds_left_from_before_null_consensus_are_read():
 def test_emission_for_other_subnets_is_named():
     m = paying(0.07, 0, 0.33, 0.5, 0.0)
     assert m.emission_elsewhere == pytest.approx(0.1)
-    assert "10% buys services (gamma) of other subnets" in finding(m, "SL106").message
-    assert "10% for services (gamma) of other subnets" in render_text(lint(m), width=200)
+    assert "10% buys service credits (gamma) of other subnets" in finding(m, "SL106").message
+    assert "10% for service credits (gamma) of other subnets" in render_text(lint(m), width=200)
     assert "gamma" not in render_text(lint(paying(0, 0, 0.18, 0.41, 0.41)), width=200)

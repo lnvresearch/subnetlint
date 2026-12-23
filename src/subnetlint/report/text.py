@@ -100,6 +100,6 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
         burn, recycle, owner, vals, miners = (100 * x for x in m.emission_split)
         L += textwrap.wrap("emission: %.0f%% for miners, %.0f%% for validators, %.0f%% for the owner, %.0f%% burned or recycled%s%s"
                            % (miners, vals, owner, burn + recycle,
-                              ", %.0f%% for services (gamma) of other subnets" % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else "", "; {:,.0f} alpha a day in all".format(7200 * m.alpha_per_block) if m.alpha_per_block else ""),
+                              ", %.0f%% for service credits (gamma) of other subnets" % (100 * m.emission_elsewhere) if m.emission_elsewhere >= 0.005 else "", "; {:,.0f} alpha a day in all".format(7200 * m.alpha_per_block) if m.alpha_per_block else ""),
                            width - 2, initial_indent="  ", subsequent_indent="  ")
     return "\n".join(L) + "\n"

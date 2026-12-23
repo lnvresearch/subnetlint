@@ -130,13 +130,14 @@ def cmd_survey(args) -> int:
 
 
 def _survey(args, sources) -> int:
-    rows, code = [], 1
+    rows, tried, code = [], 0, 0
     for label, load in sources:
+        tried += 1
         try:
             m = load()
         except (RpcError, KeyError, ValueError, OSError) as ex:
             print("%s: skipped (%s)" % (label, str(ex)[:80]), file=sys.stderr)
-            code = 3 if isinstance(ex, RpcError) and not isinstance(ex, UnknownSubnet) else code
+            code = 3 if isinstance(ex, RpcError) and not isinstance(ex, UnknownSubnet) else code or 1
             continue
         if args.save_dir:
             os.makedirs(args.save_dir, exist_ok=True)
@@ -152,7 +153,9 @@ def _survey(args, sources) -> int:
     if args.html and rows:
         with open(args.html, "w", encoding="utf-8") as fh:
             fh.write(render_overview(rows))
-    return 0 if rows else code
+    if code:
+        print("%d of %d subnets are missing from the result" % (tried - len(rows), tried), file=sys.stderr)
+    return code
 
 
 def cmd_sim(args) -> int:

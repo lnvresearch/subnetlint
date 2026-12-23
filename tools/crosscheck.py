@@ -4,7 +4,7 @@
     python tools/crosscheck.py survey.json
 
 This program imports nothing from subnetlint. Where subnetlint builds storage keys by hand and decodes fixed layouts, this one
-asks the runtime for its own ``get_metagraph`` and ``get_subnet_emission_weights`` and decodes the answers with the type
+asks the runtime for its own ``get_metagraph`` and ``get_subnet_emission_weights_v2`` and decodes the answers with the type
 description that the chain publishes (its metadata). It then recomputes the figures behind the main findings and lists every
 subnet on which the two disagree. Needs numpy and a node that still has the state of the survey's block. About 20 requests per
 subnet, so a whole survey takes a while.
@@ -259,11 +259,12 @@ def measure(chain, netuid):
     judge = permit & ~miner & ~(owners & ~voted)
     total, paid = incentive.sum(), incentive[miner]
     mature = miner & (chain.block - registered >= g["immunity_period"])
-    e = chain.call("get_subnet_emission_weights", netuid)
+    e = chain.call("get_subnet_emission_weights_v2", netuid)
     part = {k: e[k] / 2.0 ** 64 for k in ("burn", "recycle", "miner")}
     withheld = incentive[owners].sum() / total if total else 0.0
     out = {"null": null, "earners": int((paid > 0).sum()), "withheld": withheld, "to_miners": part["miner"] * (1 - withheld),
-           "burned": part["burn"] + part["recycle"], "dead": float((incentive[mature] == 0).mean()) if mature.any() else None,
+           "burned": part["burn"] + part["recycle"], "elsewhere": sum(x for _, x in e["gamma_shares"]) / 2.0 ** 64,
+           "dead": float((incentive[mature] == 0).mean()) if mature.any() else None,
            "top_miner": paid.max() / paid.sum() if len(paid) and paid.sum() else None,
            "top_validator": stake[judge].max() / stake[judge].sum() if not null and stake[judge].sum() else None}
     if not null and count == 1:
@@ -295,7 +296,8 @@ def differences(mine, report):
     """What the survey says about one subnet, against ``measure``."""
     m, high = report["metrics"], {f["code"] for f in report["findings"] if f["severity"] == "high"}
     pairs = [("top_validator", "validator_stake_top1"), ("withheld", "incentive_withheld"), ("top_miner", "miner_incentive_top1"),
-             ("dead", "dead_miner_share"), ("to_miners", "emission_to_miners"), ("burned", "emission_burned"), ("earners", "miners_earning")]
+             ("dead", "dead_miner_share"), ("to_miners", "emission_to_miners"), ("burned", "emission_burned"), ("elsewhere", "emission_elsewhere"),
+             ("earners", "miners_earning")]
     out = ["%s: %s here, %s in the survey" % (a, mine[a], m.get(b)) for a, b in pairs if abs((mine[a] or 0) - (m.get(b) or 0)) > 0.002]
     if abs(mine.get("silent", 0.0) - (m.get("stale_stake_share") or 0)) > 0.002 and "silent" in mine:
         out.append("silent validators: %.3f of stake here, %s in the survey" % (mine["silent"], m.get("stale_stake_share")))

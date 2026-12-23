@@ -394,6 +394,13 @@ def inherit(own: Dict[bytes, float], parents: Dict[bytes, list], children: Dict[
     return own.get(key, 0.0) * kept + sum(share * own.get(p, 0.0) for share, p in parents.get(key, []))
 
 
+def archive_of(client: Client) -> Client:
+    """The same chain, from a node that forgets nothing."""
+    out = Client("archive", timeout=client.timeout, retries=client.retries, on_wait=client.on_wait)
+    out.network = "finney"
+    return out
+
+
 def pinned(client: Client, block: Optional[int] = None) -> Tuple[Client, str, int]:
     """The client to read ``block`` with, its hash and its number. Default: the latest finalized block.
 
@@ -410,8 +417,7 @@ def pinned(client: Client, block: Optional[int] = None) -> Tuple[Client, str, in
     except RpcError:
         if client.network != "finney":
             raise
-        client = Client("archive", timeout=client.timeout, retries=client.retries, on_wait=client.on_wait)
-        client.network = "finney"            # the same chain, from a node that forgets nothing
+        client = archive_of(client)
         h = client.hash_of(block)
     return client, h, block
 
@@ -427,7 +433,12 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     if netuid == 0:
         raise ValueError("subnet 0 is the root network: it has no miners and no incentive mechanism to check")
     try:
-        return _read(c, netuid, at, block)
+        try:
+            return _read(c, netuid, at, block)
+        except RpcError as ex:           # a public node is many machines, and not all of them keep the same blocks
+            if c.network != "finney" or c.url == ENDPOINTS["archive"] or not any(x in str(ex) for x in ("UnknownBlock", "discarded")):
+                raise
+            return _read(archive_of(c), netuid, at, block)
     except (struct.error, IndexError, KeyError, TypeError, ValueError, OverflowError) as ex:
         raise RpcError("%s sent data for subnet %d that cannot be read (%s: %s)" % (c._parts.hostname, netuid, type(ex).__name__, ex)) from ex
 
