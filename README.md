@@ -159,7 +159,7 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](https://gitl
   with: {netuid: "64", fail-on: "high", baseline: "subnetlint-baseline.json"}
 ```
 
-`fail-on: "none"` only reports. The Action runs on Linux and macOS runners.
+`fail-on: "none"` only reports. The Action is tested on Linux runners.
 
 ## Before you change something: `forecast`
 
