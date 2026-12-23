@@ -25,7 +25,7 @@ wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-ver
   the present settings, and with the new ones. It names the uids that cost you trust, and why the chain would reject or ignore
   your weights.
 * `subnetlint scan` turns a subnet into a report with 26 documented rules: severity, uids, reason, remedy. Terminal, JSON,
-  HTML. `subnetlint survey --html` does that for the whole network on [one page](index.html).
+  HTML. `subnetlint survey --html` does that for the whole network on [one page](https://lnvresearch.github.io/subnetlint/).
 * A pytest plugin and a GitHub Action put both into a team's normal workflow. A baseline keeps CI green until something
   new breaks.
 * `subnetlint archive` stores snapshots permanently, so that anyone can re-check a finding later.

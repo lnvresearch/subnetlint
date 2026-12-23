@@ -1,7 +1,7 @@
 # What subnetlint finds on live subnets
 
 Every subnet on the main network (142, root excluded) was read at one block, 9785384 (2026-12-23), with subnetlint 0.4.0.
-Read-only, through public endpoints. [The whole result is one page](index.html); `subnetlint survey --block 9785384` repeats it.
+Read-only, through public endpoints. [The whole result is one page](https://lnvresearch.github.io/subnetlint/); `subnetlint survey --block 9785384` repeats it.
 These are statements about on-chain patterns at one moment, not accusations; [METRICS.md](METRICS.md) lists the benign
 explanations for each rule.
 

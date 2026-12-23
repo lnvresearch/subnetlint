@@ -3,7 +3,7 @@
 **See what new weights or settings would do to a live Bittensor subnet before you change them, and find out what is already wrong
 with it.** Read-only: no wallet, no keys, no TAO.
 
-[Demo video](demo/subnetlint-demo.mp4) (90 seconds) · [What it found on all 142 subnets](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
+**[Every subnet on one page, in your browser](https://lnvresearch.github.io/subnetlint/)** · [Demo video](demo/subnetlint-demo.mp4) (90 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
 ## Try it in a minute
 
@@ -55,9 +55,9 @@ set for the same epoch.
 For example, `subnetlint forecast --netuid 5 --block 9785384 --set yuma3=on --epochs 50` previews Yuma3 on subnet 5. If nothing else
 changes, the largest validator goes from 75% to 86% of the dividends, and the second from 9.5% to 5.6%.
 
-`subnetlint survey --html` puts every subnet on one page:
+`subnetlint survey --html` puts every subnet on one page ([open it](https://lnvresearch.github.io/subnetlint/)):
 
-![Overview of all 142 subnets: who holds the stake, how much of the emission reaches miners, how many miners earn](docs/overview.png)
+[![Overview of all 142 subnets: who holds the stake, how much of the emission reaches miners, how many miners earn](docs/overview.png)](https://lnvresearch.github.io/subnetlint/)
 
 ## How far to trust it
 
@@ -246,7 +246,7 @@ print(forecast(m, [("yuma3", True)], epochs=50).to_dict()["validators"][0])
 
 ## What it found on the live network
 
-All 142 subnets at block 9785384, 2026-12-23, on one page: [docs/index.html](docs/index.html) (details, data and method
+All 142 subnets at block 9785384, 2026-12-23, [on one page](https://lnvresearch.github.io/subnetlint/) (details, data and method
 in [docs/FINDINGS.md](docs/FINDINGS.md)):
 
 * on 91 of the 131 Yuma subnets one validator holds more than half of the validator stake;
