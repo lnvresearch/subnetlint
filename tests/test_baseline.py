@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pytest
 
 from subnetlint import lint
@@ -64,3 +65,39 @@ def test_bad_baseline_is_an_error_not_a_pass(scan, tmp_path):
         p.write_text(text)
         assert scan(synthetic(), "--fail-on", "high", "--baseline", str(p))[0] == 1
     assert scan(synthetic(), "--baseline", str(tmp_path / "missing.json"))[0] == 1
+
+
+def test_a_share_that_grew_is_worse(scan, tmp_path):
+    base = str(tmp_path / "base.json")
+    m = synthetic(scenarios=["whale"])
+    scan(m, "--format", "json", "-o", base)
+    old = lint(m).metrics["validator_stake_top1"]
+    top, rest = int(np.argmax(m.stake)), float(np.sort(m.stake[m.validators()])[:-1].sum())
+
+    def holds(share):
+        m.stake[top] = rest * share / (1 - share)
+        return scan(m, "--fail-on", "high", "--ignore", "SL103,SL204,SL601", "--baseline", base)[0]
+
+    assert holds(old + 0.05) == 0 and holds(old + 0.12) == 2
+
+
+def test_another_validator_in_charge_is_a_new_finding():
+    m = synthetic(scenarios=["whale"])
+    base = lint(m).to_dict()["findings"]
+    a, b = int(np.argmax(m.stake)), int(m.validators()[-1])
+    assert "SL101" not in {f.code for f in lint(m, baseline=base).new_findings()}
+    m.stake[[a, b]] = m.stake[[b, a]]
+    assert "SL101" in {f.code for f in lint(m, baseline=base).new_findings()}
+
+
+def test_a_baseline_of_another_subnet_is_refused(scan, tmp_path):
+    base = str(tmp_path / "base.json")
+    m = synthetic()
+    scan(m, "--format", "json", "-o", base)
+    m.netuid += 1
+    rc, out = scan(m, "--baseline", base)
+    assert rc == 1 and "is a report of subnet" in out.err
+
+
+def test_fail_on_none_only_reports(scan):
+    assert scan(synthetic(scenarios=["whale"]), "--fail-on", "none")[0] == 0

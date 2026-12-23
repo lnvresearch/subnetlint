@@ -161,8 +161,7 @@ def test_unpublished_manifest_fails(tmp_path, snaps, monkeypatch):
 def test_push_resumes_after_interruption(tmp_path, snaps, keyfile, monkeypatch):
     out = build(snaps, str(tmp_path / "out"))
     net = Net(monkeypatch, fail_on_post=3)
-    with pytest.raises(KeyboardInterrupt):
-        main(["archive", "push", out, "--key", keyfile])
+    assert main(["archive", "push", out, "--key", keyfile]) == 130
     assert len(json.load(open(out + "/push-state.json"))["items"]) == 2
     net.fail_on_post = None
     assert main(["archive", "push", out, "--key", keyfile]) == 0

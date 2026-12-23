@@ -11,9 +11,9 @@ from typing import List, Optional
 
 from . import __version__, ans104, archive
 from .backtest import backtest, render_backtest
-from .chain import Client, RpcError, fetch_metagraph
+from .chain import Client, RpcError, UnknownSubnet, fetch_metagraph
 from .findings import RULES, SEVERITIES
-from .forecast import find_uid, forecast, load_weights, parse_setting, render_forecast
+from .forecast import dump_weights, find_uid, forecast, load_weights, parse_setting, render_forecast
 from .lint import lint, load_baseline
 from .model import load_snapshot, save_snapshot
 from .report import render_html, render_overview, render_text
@@ -50,28 +50,35 @@ def _load(args):
     if getattr(args, "snapshot", None):
         if block is not None:
             raise ValueError("--block reads the chain, --snapshot does not: give one of them")
-        return load_snapshot(args.snapshot)
+        m = load_snapshot(args.snapshot)
+        if args.netuid not in (None, m.netuid):
+            raise ValueError("%s is of subnet %d, not of subnet %d" % (args.snapshot, m.netuid, args.netuid))
+        return m
     if args.netuid is None:
-        raise SystemExit("error: give --netuid N or --snapshot FILE")
+        raise ValueError("give --netuid N or --snapshot FILE")
     if sys.stderr.isatty():
         _say("reading subnet %d from %s, takes a few seconds" % (args.netuid, args.network))
     return fetch_metagraph(args.netuid, client=_client(args), block=block)
 
 
 def cmd_scan(args) -> int:
-    base = load_baseline(args.baseline) if args.baseline else None
+    base = load_baseline(args.baseline, args.netuid) if args.baseline else None
     ignore = [c.strip().upper() for c in args.ignore.split(",") if c.strip()]
     unknown = [c for c in ignore if c not in RULES]
     if unknown:
         raise ValueError("--ignore: unknown rule %s" % ", ".join(unknown))
-    m = _load(args)
     prev = load_snapshot(args.previous) if args.previous else None
+    m = _load(args)
+    if args.baseline:
+        load_baseline(args.baseline, m.netuid)
+    if prev is not None and prev.netuid != m.netuid:
+        raise ValueError("%s is of subnet %d, not of subnet %d" % (args.previous, prev.netuid, m.netuid))
     if args.save:
         save_snapshot(m, args.save)
     rep = lint(m, prev, baseline=base, ignore=ignore)
     color = sys.stdout.isatty() and not args.out or args.color
     _emit(_render(rep, args.format, color, args.verbose, args.width), args.out)
-    if args.fail_on and rep.has_at_least(args.fail_on):
+    if args.fail_on not in (None, "none") and rep.has_at_least(args.fail_on):
         return 2
     return 0
 
@@ -100,6 +107,8 @@ def cmd_survey(args) -> int:
     names = [x.strip() for x in (args.netuids or "all").split(",")]
     if names != ["all"] and not all(x.isdigit() for x in names):
         raise ValueError("--netuids takes numbers separated by commas, or all")
+    if names != ["all"] and any(int(x) > 65535 for x in names):
+        raise ValueError("--netuids: subnet ids go up to 65535")
     c = _client(args)
     ids = [u for u in c.list_netuids() if u] if names == ["all"] else [int(x) for x in names]
     return _survey(args, (("subnet %d" % u, functools.partial(fetch_metagraph, u, client=c, block=args.block)) for u in ids))
@@ -166,6 +175,13 @@ def cmd_forecast(args) -> int:
     return 0
 
 
+def cmd_weights(args) -> int:
+    m = _load(args)
+    d = dump_weights(m, find_uid(m, args.uid), args.mechanism)
+    _emit(json.dumps(d) + "\n", args.out)
+    return 0
+
+
 def cmd_backtest(args) -> int:
     d = backtest(args.netuid, args.epochs, args.block, _client(args), _say if sys.stderr.isatty() else None)
     _emit(json.dumps(d, indent=2) + "\n" if args.format == "json" else render_backtest(d), args.out)
@@ -178,8 +194,8 @@ def cmd_replay(args) -> int:
     if args.netuid is not None:
         r = replay_live(args.netuid, client=_client(args))
         print("epoch of subnet %d at block %d, recomputed from block %d (%s%s, %d uids)" % (
-            r["netuid"], r["epoch_block"], r["epoch_block"] - 1, "Yuma3" if r["yuma3"] else r["consensus_mode"].capitalize(),
-            " + liquid alpha" if r["liquid_alpha"] else "", r["uids"]))
+            r["netuid"], r["epoch_block"], r["epoch_block"] - 1, "Yuma3" if r["yuma3"] and r["consensus_mode"] == "yuma" else r["consensus_mode"].capitalize(),
+            " + liquid alpha" if r["liquid_alpha"] and r["consensus_mode"] == "yuma" else "", r["uids"]))
         for k in [k for k in ("incentive", "consensus", "validator_trust", "dividends") if k in r]:
             print("  %-16s largest difference %d/65535, uids off by more than 1/65535: %d" % (
                 k, r[k]["max_diff"], r[k]["uids_off_by_more_than_1"]))
@@ -207,8 +223,20 @@ def cmd_explain(args) -> int:
     return 0
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(1, "error: %s\n" % message)          # argparse exits with 2, which here means a finding
+
+
+def _netuid(text: str) -> int:
+    if not text.isdigit() or int(text) > 65535:
+        raise argparse.ArgumentTypeError("%r is not a subnet id" % text)
+    return int(text)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="subnetlint", description="Metagraph linter and offline simulator for Bittensor subnet developers (read-only).")
+    p = _Parser(prog="subnetlint", description="Metagraph linter and offline simulator for Bittensor subnet developers (read-only).")
     p.add_argument("--version", action="version", version="subnetlint " + __version__)
     sub = p.add_subparsers(dest="cmd", required=True)
     net = argparse.ArgumentParser(add_help=False)
@@ -217,13 +245,13 @@ def build_parser() -> argparse.ArgumentParser:
     past.add_argument("--block", type=int, metavar="N", help="read the chain as it was at this block (default: now)")
 
     s = sub.add_parser("scan", parents=[net, past], help="lint one subnet (live or from a snapshot)")
-    s.add_argument("--netuid", type=int)
+    s.add_argument("--netuid", type=_netuid)
     s.add_argument("--snapshot", help="lint a recorded snapshot instead of querying the chain")
     s.add_argument("--previous", help="older snapshot of the same subnet: enables lagged-copy detection")
     s.add_argument("--format", choices=["text", "json", "html"], default="text")
     s.add_argument("-o", "--out", help="write report to this file")
     s.add_argument("--save", help="also save the fetched snapshot (.json or .json.gz)")
-    s.add_argument("--fail-on", choices=SEVERITIES, help="exit with status 2 if a finding of this severity or worse exists")
+    s.add_argument("--fail-on", choices=SEVERITIES + ["none"], help="exit with status 2 if a finding of this severity or worse exists (default: none)")
     s.add_argument("--baseline", help="JSON report of an earlier scan: --fail-on then only counts new or worse findings")
     s.add_argument("--ignore", default="", metavar="CODES", help="comma separated rule codes to leave out")
     s.add_argument("--color", action="store_true", help="force ANSI colors")
@@ -232,7 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_scan)
 
     s = sub.add_parser("snapshot", parents=[net, past], help="record a subnet metagraph to a file")
-    s.add_argument("--netuid", type=int, required=True)
+    s.add_argument("--netuid", type=_netuid, required=True)
     s.add_argument("-o", "--out", required=True)
     s.set_defaults(fn=cmd_snapshot)
 
@@ -261,7 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("forecast", parents=[net, past], help="compute the next epoch, optionally with other weights or settings",
                        description="Compute what the next epoch pays from the subnet's current state. With --weights or --set, "
                                    "compute it again with that change and show the difference. Nothing is sent to the chain.")
-    s.add_argument("--netuid", type=int)
+    s.add_argument("--netuid", type=_netuid)
     s.add_argument("--snapshot", help="use a recorded snapshot (0.3.0 or later) instead of the chain")
     s.add_argument("--current", metavar="FILE", help="what your current code would set now; --weights are compared with that")
     s.add_argument("--uid", help="validator uid or hotkey the weights belong to")
@@ -274,8 +302,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_forecast)
 
+    s = sub.add_parser("weights", parents=[net, past], help="print a validator's weights on chain, in the form forecast reads")
+    s.add_argument("--netuid", type=_netuid)
+    s.add_argument("--snapshot", help="use a recorded snapshot instead of the chain")
+    s.add_argument("--uid", required=True, help="validator uid or hotkey")
+    s.add_argument("--mechanism", type=int, metavar="K", help="which mechanism, if several of them pay")
+    s.add_argument("-o", "--out")
+    s.set_defaults(fn=cmd_weights)
+
     s = sub.add_parser("backtest", parents=[net, past], help="compare forecasts of past weight updates with what happened")
-    s.add_argument("--netuid", type=int, required=True)
+    s.add_argument("--netuid", type=_netuid, required=True)
     s.add_argument("--epochs", type=int, default=3, help="how many past epochs to check (default 3)")
     s.add_argument("--format", choices=["text", "json"], default="text")
     s.add_argument("-o", "--out")
@@ -283,7 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("replay", parents=[net], help="check the epoch model against a real epoch")
     s.add_argument("snapshot", nargs="?", help="recorded snapshot (offline, approximate)")
-    s.add_argument("--netuid", type=int, help="recompute this subnet's last epoch and compare every uid with the chain")
+    s.add_argument("--netuid", type=_netuid, help="recompute this subnet's last epoch and compare every uid with the chain")
     s.set_defaults(fn=cmd_replay)
 
     archive.add_parser(sub)
@@ -300,10 +336,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+    except UnknownSubnet as ex:
+        print("error: %s" % ex, file=sys.stderr)
+        return 1
     except RpcError as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 3
-    except BrokenPipeError:
+    except BrokenPipeError:                             # the reader, for example head, has seen enough
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
     except (CannotSimulate, ValueError, OSError) as ex:
         print("error: %s" % ex, file=sys.stderr)

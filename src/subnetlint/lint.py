@@ -12,8 +12,13 @@ from .findings import Finding, sev_rank
 from .metrics import concentration, miners, params, validators, weight_copy
 from .model import Metagraph
 
-# Rules that report each group of validators separately: a different group is a different finding.
-PER_GROUP = {"SL301", "SL302"}
+# Rules about particular validators: if none of them is the same, it is a different finding.
+PER_GROUP = {"SL101", "SL103", "SL105", "SL301", "SL302"}
+# The number in a finding's data that says how bad it is, 0 to 1. Up by WORSE_BY or more, a finding is worse than its baseline.
+EXTENT = {"SL101": "top1_share", "SL102": "top1_share", "SL103": "top1_share", "SL104": "share", "SL106": "missing", "SL201": "stake_share",
+          "SL202": "stake_share", "SL203": "stake_share", "SL206": "stake_share", "SL301": "stake_share", "SL401": "share",
+          "SL402": "share", "SL404": "incentive_share"}
+WORSE_BY = 0.1
 DEDUCT = {"high": 12, "medium": 5, "low": 2, "info": 0}
 
 
@@ -56,12 +61,21 @@ class Report:
         }
 
     def new_findings(self) -> List[Finding]:
-        """Findings that are not in the baseline, or are more severe than there. All of them without a baseline."""
+        """Findings that are not in the baseline, or are worse than there. All of them without a baseline.
+
+        Worse means a higher severity, or a share (``EXTENT``) that is 10 percentage points or more above the accepted one.
+        """
         return [f for f in self.findings if self.baseline is None or not self._known(f)]
 
     def _known(self, f: Finding) -> bool:
         keys = {self.metagraph.hotkeys[u] for u in f.uids}
-        return any(b["code"] == f.code and sev_rank(b["severity"]) >= sev_rank(f.severity)
+        extent = f.data.get(EXTENT.get(f.code, ""))
+
+        def grown(b: Dict[str, Any]) -> bool:
+            old = (b.get("data") or {}).get(EXTENT.get(f.code, ""))
+            return extent is not None and isinstance(old, (int, float)) and extent >= old + WORSE_BY - 1e-9
+
+        return any(b["code"] == f.code and sev_rank(b["severity"]) >= sev_rank(f.severity) and not grown(b)
                    and (b.get("data") or {}).get("mechanism") == f.data.get("mechanism")
                    and (f.code not in PER_GROUP or keys & set(b.get("hotkeys", [])))
                    for b in self.baseline or [])
@@ -71,16 +85,19 @@ class Report:
         return sorted({b["code"] for b in self.baseline or []} - {f.code for f in self.findings})
 
 
-def load_baseline(path: str) -> List[Dict[str, Any]]:
-    """Findings of an earlier ``subnetlint scan --format json`` report."""
+def load_baseline(path: str, netuid: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Findings of an earlier ``subnetlint scan --format json`` report, of subnet ``netuid`` if given."""
     try:
-        with open(path) as fh:
-            found = json.load(fh)["findings"]
+        with open(path, encoding="utf-8") as fh:
+            report = json.load(fh)
+        found = report["findings"]
         for b in found:
             b["code"], sev_rank(b["severity"])
-        return found
     except (OSError, ValueError, KeyError, TypeError) as ex:
         raise ValueError("%s is not a subnetlint JSON report (%s: %s)" % (path, type(ex).__name__, ex))
+    if netuid is not None and report.get("netuid", netuid) != netuid:
+        raise ValueError("%s is a report of subnet %s, not of subnet %d" % (path, report["netuid"], netuid))
+    return found
 
 
 def lint(m: Metagraph, prev: Optional[Metagraph] = None, config: Optional[Config] = None,
@@ -96,7 +113,10 @@ def lint(m: Metagraph, prev: Optional[Metagraph] = None, config: Optional[Config
             x.message, x.data = "Mechanism %d: %s" % (mechanism, x.message), dict(x.data, mechanism=mechanism)
         findings.extend(f)
         for key, val in met.items():
-            metrics[key if mechanism is None else "mechanism_%d_%s" % (mechanism, key)] = val
+            if mechanism is not None:               # the plain name keeps its meaning: the worst of all mechanisms
+                metrics["mechanism_%d_%s" % (mechanism, key)] = val
+                val = max(val, metrics.get(key, val))
+            metrics[key] = val
 
     if m.mechanisms:
         findings.append(Finding("SL702", "info", "The subnet runs %d mechanisms and splits its emission over them: %s."

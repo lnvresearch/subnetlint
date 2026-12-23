@@ -1,5 +1,5 @@
 name: subnetlint
-description: Lint a Bittensor subnet's public metagraph (read-only) and fail the job on serious findings.
+description: Lint a Bittensor subnet's public metagraph (read-only) and fail the job on serious findings. For Linux and macOS runners.
 author: LNV Research
 branding:
   icon: activity
@@ -12,7 +12,7 @@ inputs:
     description: finney, test, or a node URL
     default: finney
   fail-on:
-    description: Fail if a finding of this severity or worse exists (info, low, medium, high)
+    description: Fail if a finding of this severity or worse exists (info, low, medium, high), or none to report only
     default: high
   baseline:
     description: Path in your repository to a JSON report of an earlier scan. Only findings that are new or worse than it can fail the job.

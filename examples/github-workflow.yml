@@ -3,6 +3,7 @@
 #
 # Most subnets have some high findings today. Accept the current ones once, and commit the file:
 #   subnetlint scan --netuid 1 --format json -o subnetlint-baseline.json
+# GitHub switches schedules off in public repositories that see no commits for 60 days.
 name: subnet-health
 on:
   schedule:

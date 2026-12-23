@@ -160,3 +160,14 @@ def test_recorded_subnet_whose_first_mechanism_is_retired():
     f = {f.code: f for f in lint(m).findings}
     assert "SL104" not in f and f["SL201"].severity != "high"
     assert "3 of 242 miners earn" in f["SL102"].message
+
+
+def test_metrics_keep_their_plain_names():
+    """The worst mechanism under the name that subnets with one mechanism use, each one under its own."""
+    from subnetlint.report import render_html
+    m = load_snapshot(os.path.join(HERE, "epoch-sn107.json.gz"))
+    rep = lint(m)
+    each = [v for k, v in rep.metrics.items() if k.startswith("mechanism_") and k.endswith("max_pairwise_cosine")]
+    assert each and rep.metrics["max_pairwise_cosine"] == max(each) > 0.9
+    assert {"copy_clusters", "stale_stake_share", "validators_stale"} <= set(rep.metrics)
+    assert ">0.000<" not in render_html(rep).split("Max validator weight similarity")[1][:80]

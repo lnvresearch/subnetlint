@@ -80,14 +80,91 @@ def test_root_is_refused(capsys, monkeypatch):
     assert "root network" in capsys.readouterr().err
 
 
-def test_scan_requires_target():
-    with pytest.raises(SystemExit):
-        main(["scan"])
+def test_scan_requires_target(capsys):
+    assert main(["scan"]) == 1 and "--netuid N or --snapshot FILE" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [["scan", "--nonsense"], ["scan", "--netuid", "-1"], ["scan", "--netuid", "70000"], ["scan", "--netuid", "x"],
+                                  ["scan", "--netuid", "1", "--fail-on", "terrible"], ["dance"], []])
+def test_a_mistyped_command_is_bad_input_not_a_finding(args, capsys):
+    with pytest.raises(SystemExit) as ex:
+        main(args)
+    assert ex.value.code == 1 and "error: " in capsys.readouterr().err
+
+
+def test_a_subnet_that_does_not_exist_is_bad_input(capsys, monkeypatch):
+    from subnetlint import chain
+    from fake_chain import FakeClient
+    monkeypatch.setattr("subnetlint.cli.Client", lambda *a, **k: FakeClient({}, 5))
+    assert main(["scan", "--netuid", "9"]) == 1
+    assert "subnet 9 does not exist" in capsys.readouterr().err
+    assert issubclass(chain.UnknownSubnet, chain.RpcError)          # as it was reported before 0.4.0
+
+
+def test_a_broken_snapshot_is_named_and_does_not_stop_a_survey(tmp_path, capsys):
+    d = tmp_path / "snaps"
+    d.mkdir()
+    good, cut, odd = (str(d / x) for x in ("a.json.gz", "b.json.gz", "c.json"))
+    m = synthetic()
+    save_snapshot(m, good)
+    with open(good, "rb") as fh, open(cut, "wb") as out:
+        out.write(fh.read()[:900])
+    for text in ("{}", "[1, 2]", '{"hotkeys": 3}', "", '{"hotkeys": ["a"], "weights": {"7": [[1, 1]]}}'):
+        with open(odd, "w") as fh:
+            fh.write(text)
+        assert main(["scan", "--snapshot", odd]) == 1
+        assert "c.json is not a complete subnetlint snapshot" in capsys.readouterr().err
+    assert main(["scan", "--snapshot", cut]) == 1 and "b.json.gz is not a complete" in capsys.readouterr().err
+    assert main(["survey", "--snapshots", str(d), "--html", str(tmp_path / "o.html")]) == 0
+    got = capsys.readouterr()
+    assert got.out.count("score") == 1 and got.err.count("skipped") == 2
+    assert main(["scan", "--snapshot", str(tmp_path / "none.json")]) == 1 and "No such file" in capsys.readouterr().err
+
+
+def test_a_snapshot_of_another_subnet_is_refused(tmp_path, capsys):
+    p, q = str(tmp_path / "s.json"), str(tmp_path / "q.json")
+    m = synthetic()
+    save_snapshot(m, p)
+    m.netuid += 1
+    save_snapshot(m, q)
+    n = str(m.netuid - 1)
+    assert main(["scan", "--snapshot", p, "--netuid", n]) == 0 and main(["scan", "--snapshot", q, "--netuid", n]) == 1
+    assert "is of subnet %d, not of subnet %s" % (m.netuid, n) in capsys.readouterr().err
+    assert main(["forecast", "--snapshot", q, "--netuid", n]) == 1 and main(["scan", "--snapshot", q, "--previous", p]) == 1
+
+
+def test_ctrl_c_is_not_a_traceback(capsys, monkeypatch):
+    def stop(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr("subnetlint.cli.fetch_metagraph", stop)
+    assert main(["scan", "--netuid", "1"]) == 130 and capsys.readouterr().err.endswith("interrupted\n")
+
+
+def test_files_cannot_change_what_the_terminal_shows(tmp_path, capsys):
+    p = str(tmp_path / "s.json")
+    m = synthetic()
+    m.name, m.network, m.hotkeys[0] = "a\x1b[2Jb", "x\x1b]0;y\x07", "5\x1b[31mabc"
+    save_snapshot(m, p)
+    assert main(["scan", "--snapshot", p]) == 0 and "\x1b" not in capsys.readouterr().out
+
+
+def test_weights_are_printed_in_the_form_forecast_reads(tmp_path, capsys):
+    p, w = str(tmp_path / "s.json"), str(tmp_path / "w.json")
+    m = synthetic()
+    save_snapshot(m, p)
+    assert main(["weights", "--snapshot", p, "--uid", "0", "-o", w]) == 0
+    assert main(["forecast", "--snapshot", p, "--uid", "0", "--weights", w, "--current", w, "--format", "json"]) == 0
+    d = json.loads(capsys.readouterr().out)
+    mine = next(v for v in d["validators"] if v["uid"] == 0)
+    assert mine["validator_trust"]["now"] == mine["validator_trust"]["changed"]
+    assert main(["weights", "--snapshot", p, "--uid", str(int(m.miners()[0]))]) == 1
 
 
 def test_text_report_respects_width(tmp_path, capsys):
     p = str(tmp_path / "s.json")
-    save_snapshot(synthetic(scenarios=["clones", "stale", "whale"]), p)
+    m = synthetic(scenarios=["clones", "stale", "whale"])
+    m.emission_split, m.alpha_per_block = [0.1, 0.1, 0.18, 0.5, 0.12], 1.0
+    save_snapshot(m, p)
     main(["scan", "--snapshot", p, "--width", "80", "-v"])
     out = capsys.readouterr().out
     assert max(len(line) for line in out.splitlines()) <= 80
