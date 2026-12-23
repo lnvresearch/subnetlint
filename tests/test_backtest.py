@@ -220,3 +220,15 @@ def test_the_example_in_the_readme(capsys):
         assert mine["validator_trust"]["now"] > 0.999 and mine["validator_trust"]["changed"] == pytest.approx(trust, abs=1e-3)
         assert mine["dividends"]["changed"] == pytest.approx(dividends, abs=0.003 if epoch == 1 else 0.0003)
         assert mine["dividends"]["now"] == pytest.approx(0.096, abs=0.001)
+
+
+def test_silence_is_measured_when_the_state_was_read():
+    """A validator that votes every other epoch is not silent just because the state was carried forward."""
+    m, new = agreed()
+    v = m.validators()
+    slow, uid = int(v[1]), int(v[-1])
+    m.last_epoch, m.last_update[:] = m.block, m.block - 20
+    m.last_update[slow] = m.block - int(1.5 * m.params.tempo)
+    later, _ = step(step(m)[0])
+    assert (move_market(later, uid, new)[0].weights[slow] == m.weights[slow]).all()
+    assert (move_market(later, uid, new, known_at=m.block)[0].weights[slow] != m.weights[slow]).any()

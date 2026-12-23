@@ -167,7 +167,8 @@ def with_weights(m: Metagraph, uid: int, weights: Dict[int, float], mechanism: O
     return replace(m, weights=W, last_update=lu), notes
 
 
-def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Optional[int] = None) -> Tuple[Metagraph, List[str]]:
+def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Optional[int] = None,
+                known_at: Optional[int] = None) -> Tuple[Metagraph, List[str]]:
     """The subnet as if every voting validator's weights had moved the way ``uid``'s own scoring has moved.
 
     What is on chain is up to two epochs old, and scores have moved since, for everybody. ``current`` is what the code
@@ -176,11 +177,12 @@ def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Op
 
     Some may have voted more recently than ``uid`` and be part of the way there already. How far is read off their weights
     (the projection on the move), and only the rest is added. Validators that have not voted for more than ``QUIET_EPOCHS``
-    epochs, or will be past the activity cutoff at the next one, stay as they are.
+    epochs, or will be past the activity cutoff at the next one, stay as they are. If ``m`` has been carried forward from an
+    earlier state, ``known_at`` is the block of that state: nobody knows who has voted since.
     """
     if m.mechanisms:
         k = pick_mechanism(m, mechanism)
-        one, notes = move_market(m.mechanism(k), uid, current)
+        one, notes = move_market(m.mechanism(k), uid, current, known_at=known_at)
         mechs = list(m.mechanisms)
         mechs[k] = replace(mechs[k], weights=one.weights, last_update=one.last_update)
         return replace(m, mechanisms=mechs, **(dict(weights=one.weights, last_update=one.last_update) if k == 0 else {})), notes
@@ -189,7 +191,8 @@ def move_market(m: Metagraph, uid: int, current: Dict[int, float], mechanism: Op
     now, _ = with_weights(m, uid, current)
     regular = regular_voters(m)
     counts = m.weights.any(axis=1) & (regular | (m.last_update + m.params.activity_cutoff >= next_epoch_block(m)))
-    voting = counts & (regular | (m.block - m.last_update <= QUIET_EPOCHS * max(m.params.tempo, m.params.weights_rate_limit)))
+    age = (m.block if known_at is None else known_at) - m.last_update
+    voting = counts & (regular | (age <= QUIET_EPOCHS * max(m.params.tempo, m.params.weights_rate_limit)))
     W, lu = m.weights.copy(), m.last_update.copy()
     move = now.weights[uid] - m.weights[uid]
     done = np.clip((W[voting] - m.weights[uid]) @ move / max(float(move @ move), 1e-30), 0.0, 1.0)

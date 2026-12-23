@@ -65,7 +65,7 @@ def compare(before: Metagraph, after: Metagraph, hidden: int = 0) -> List[Dict[s
         if not others:
             continue
         ref = min(others, key=lambda v: after.stake[v])
-        start, _ = move_market(then, ref, _row(after, ref))
+        start, _ = move_market(then, ref, _row(after, ref), known_at=before.block)
         aware = run_epochs(with_weights(start, u, _row(after, u))[0])
         plain = run_epochs(with_weights(then, u, _row(after, u))[0])
         out.append({"epoch_block": after.block, "from_block": before.block, "uid": u, "hotkey": after.hotkeys[u],
