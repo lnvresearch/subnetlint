@@ -10,7 +10,25 @@ def _sev_by_share(s: float) -> str:
     return "high" if s >= 0.1 else "medium" if s >= 0.01 else "low"
 
 
+def check_null(m, cfg):
+    """Null consensus: only the validator with the most stake counts, so only its weights are worth checking."""
+    u = int(np.argmax(m.stake))
+    age = int(m.block - m.last_update[u])
+    f = [Finding("SL105", "medium", "This subnet runs Null consensus: uid %d alone decides what miners earn, using weights "
+                 "it set %d blocks ago." % (u, age), [u], {"age_blocks": age})]
+    if m.weights[u].sum() == 0:
+        f.append(Finding("SL203", "high", "The deciding validator (uid %d) has no weights set, so incentive is split "
+                         "evenly over every uid." % u, [u], {}))
+    elif age > m.params.activity_cutoff:
+        f.append(Finding("SL201", "high", "The deciding validator (uid %d) has not set weights for %d blocks (activity "
+                         "cutoff %d); its old weights still decide what miners earn." % (u, age, m.params.activity_cutoff), [u],
+                         {"max_age_blocks": age}))
+    return f, {"deciding_validator": u}
+
+
 def check(m, cfg):
+    if m.null_consensus:
+        return check_null(m, cfg)
     f, met = [], {}
     v = m.validators()
     if len(v) == 0:
@@ -71,6 +89,8 @@ def check(m, cfg):
         nz = row[row > 0]
         if len(nz) == 0 or stale[k]:
             continue
+        if len(nz) == 1 and int(np.argmax(row)) in (m.owner_uids or ()):
+            continue                                  # a vote to burn, reported by SL104
         if len(nz) == 1 and len(mi) > 5:
             lazy.append((int(u), "single target"))
         elif len(nz) >= max(5, 0.9 * len(mi)) and nz.max() / nz.min() < 1.05:

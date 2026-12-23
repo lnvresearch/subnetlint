@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-SNAPSHOT_VERSION = 2
+SNAPSHOT_VERSION = 3
 
 
 @dataclass
@@ -24,6 +24,19 @@ class Params:
     commit_reveal: Optional[bool] = False      # None: unknown (see upgrade_v1_params)
     max_allowed_uids: int = 256
     burn: float = 0.0
+    # Consensus settings, read since snapshot version 3. None: not recorded (older snapshot).
+    consensus_mode: Optional[str] = None       # "yuma", or "null" (one validator's weights, dividends by stake)
+    kappa: Optional[int] = None                # u16; share of stake that must back a weight
+    yuma3: Optional[bool] = None
+    bonds_penalty: Optional[int] = None        # u16
+    bonds_moving_avg: Optional[int] = None     # per million
+    liquid_alpha: Optional[bool] = None
+    liquid_alpha_mode: Optional[str] = None    # which consensus liquid alpha uses: current, previous, auto
+    alpha_low: Optional[int] = None            # u16
+    alpha_high: Optional[int] = None           # u16
+    alpha_steepness: Optional[int] = None
+    stake_threshold: Optional[float] = None    # stake below this does not count
+    mechanisms: Optional[int] = None
 
 
 def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -47,7 +60,8 @@ def upgrade_v1_params(p: Dict[str, Any]) -> Dict[str, Any]:
 class Metagraph:
     """Dense, array-based view of one subnet at one block.
 
-    ``stake`` is the *effective* consensus stake: ``alpha_stake + tao_weight * root_stake``.
+    ``stake`` is the *effective* consensus stake: ``alpha + tao_weight * root``, where both parts are what remains after
+    child-key delegation (see ``chain.inherit``). ``alpha_stake`` and ``root_stake`` are the hotkey's own holdings.
 
     All per-neuron arrays have length ``n`` and are indexed by uid.
     ``weights[i, j]`` is the weight validator ``i`` assigns to uid ``j`` in
@@ -72,6 +86,10 @@ class Metagraph:
     alpha_stake: Optional[np.ndarray] = None   # subnet alpha held by the hotkey
     root_stake: Optional[np.ndarray] = None    # root-network TAO held by the hotkey (validators only)
     tao_weight: float = 0.0                    # share of root stake that counts towards consensus weight
+    bonds: Optional[np.ndarray] = None         # raw u16 bond values as stored on chain, needed to compute the next epoch
+    owner_uid: Optional[int] = None            # uid of the subnet owner's hotkey
+    owner_uids: Optional[List[int]] = None     # uids whose miner incentive the chain burns or recycles (None: unknown)
+    last_epoch: Optional[int] = None           # block of the last epoch
     params: Params = field(default_factory=Params)
     network: str = "unknown"
     source: str = "synthetic"
@@ -84,7 +102,15 @@ class Metagraph:
         return np.flatnonzero(self.validator_permit)
 
     def miners(self) -> np.ndarray:
-        return np.flatnonzero(~self.validator_permit)
+        """Uids that compete for incentive. The owner's own uids do not: the chain withholds what they are given."""
+        mask = ~self.validator_permit
+        if self.owner_uids:
+            mask[self.owner_uids] = False
+        return np.flatnonzero(mask)
+
+    @property
+    def null_consensus(self) -> bool:
+        return self.params.consensus_mode == "null"
 
     def age(self) -> np.ndarray:
         """Blocks since registration."""
@@ -117,6 +143,12 @@ class Metagraph:
             d["alpha_stake"] = self.alpha_stake.tolist()
         if self.root_stake is not None:
             d["root_stake"] = self.root_stake.tolist()
+        for name in ("owner_uid", "owner_uids", "last_epoch"):
+            if getattr(self, name) is not None:
+                d[name] = getattr(self, name)
+        if self.bonds is not None:
+            d["bonds"] = {str(i): [[int(j), int(self.bonds[i, j])] for j in np.flatnonzero(self.bonds[i])]
+                          for i in np.flatnonzero(self.bonds.any(axis=1))}
         for name in ("stake", "incentive", "dividends", "emission", "validator_trust",
                      "consensus", "last_update", "registered_at"):
             d[name] = getattr(self, name).tolist()
@@ -137,6 +169,12 @@ class Metagraph:
         for i, row in d["weights"].items():
             for j, v in row:
                 w[int(i), int(j)] = v
+        bonds = None
+        if "bonds" in d:
+            bonds = np.zeros((n, n))
+            for i, row in d["bonds"].items():
+                for j, v in row:
+                    bonds[int(i), int(j)] = v
         f = lambda k: np.asarray(d[k], dtype=float)  # noqa: E731
         params = d.get("params", {})
         if d.get("version", 1) == 1 and d.get("source") == "chain":
@@ -154,6 +192,7 @@ class Metagraph:
             alpha_stake=f("alpha_stake") if "alpha_stake" in d else None,
             root_stake=f("root_stake") if "root_stake" in d else None,
             tao_weight=float(d.get("tao_weight", 0.0)),
+            bonds=bonds, owner_uid=d.get("owner_uid"), owner_uids=d.get("owner_uids"), last_epoch=d.get("last_epoch"),
             params=Params(**params), network=d.get("network", "unknown"),
             source=d.get("source", "snapshot"),
         )

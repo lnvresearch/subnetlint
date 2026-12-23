@@ -86,3 +86,45 @@ def test_metrics_doc_covers_every_rule():
     doc = open(os.path.join(os.path.dirname(__file__), "..", "docs", "METRICS.md")).read()
     for code in RULES:
         assert "## " + code in doc
+
+
+def test_burned_incentive_is_told_apart_from_validator_income():
+    m = synthetic(seed=1)
+    m.owner_uid, m.owner_uids = 20, [20]
+    m.incentive = m.incentive * 0.3
+    m.incentive[20], m.incentive[2] = 0.6, 0.1
+    f = next(f for f in lint(m).findings if f.code == "SL104")
+    assert f.severity == "medium" and f.uids == [20, 2]
+    assert "60% of miner incentive goes to the subnet owner's hotkeys" in f.message and "10% goes to other validators" in f.message
+    assert "SL102" not in codes(lint(m))            # the owner is not the "top miner"
+
+
+def test_a_vote_to_burn_is_not_a_lazy_validator():
+    m = synthetic(seed=1)
+    m.weights[3] = 0
+    m.weights[3, 20] = 1.0
+    assert "SL206" in codes(lint(m))
+    m.owner_uids = [20]
+    assert "SL206" not in codes(lint(m))
+
+
+def test_null_consensus_is_judged_by_its_deciding_validator():
+    m = synthetic(seed=1, scenarios=["whale", "clones"])
+    m.params.consensus_mode = "null"
+    assert "SL105" in codes(lint(m)) and not codes(lint(m)) & {"SL101", "SL103", "SL201", "SL301"}
+    m.last_update[0] = m.block - m.params.activity_cutoff - 1
+    assert any(f.code == "SL201" and f.uids == [0] for f in lint(m).findings)
+    m.weights[0] = 0
+    assert any(f.code == "SL203" and f.severity == "high" for f in lint(m).findings)
+
+
+def test_inactive_miners_are_normal():
+    m = synthetic(seed=1)
+    m.active[m.miners()] = False
+    assert "SL403" not in codes(lint(m))
+
+
+def test_several_mechanisms_are_announced():
+    m = synthetic(seed=1)
+    m.params.mechanisms = 2
+    assert "SL702" in codes(lint(m))

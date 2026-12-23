@@ -1,0 +1,10 @@
+   0.0  subnetlint: see what a change would do to a Bittensor subnet before you make it. Read-only: no wallet, no keys, no TAO.
+   6.0  Suppose validator 253 on subnet 1 deployed scoring code that puts all weight on two miners. What would that cost?
+  15.0  Trust falls from 1.000 to 0.282, and dividends from 9.67% to 3.74%. Found out in 15 seconds, before setting anything.
+  27.0  Can you trust it? Replay recomputes a subnet's latest epoch and compares every uid with what the chain stored.
+  40.0  The same check runs in pytest, against a recorded copy of your real subnet.
+  50.0  Scan checks a subnet's health with 25 documented rules: severity, the uids involved, and what to do.
+  62.0  On subnet 1 one validator holds 76% of the stake. Our earlier versions said 56%. That is fixed, and documented.
+  72.0  In CI, accept today's findings once. The job then fails only when something new appears or gets worse.
+  82.0  We ran it on every subnet on 22 December 2026. Results, data and corrections are in the repository.
+  92.0  Open source, MIT. One dependency, Python 3.9 or newer. Built for the Bittensor Global Hackathon, Track 2.

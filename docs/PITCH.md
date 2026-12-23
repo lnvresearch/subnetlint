@@ -1,64 +1,64 @@
 # subnetlint: pitch
 
-**One line:** a read-only linter and offline simulator that tells subnet teams, validators, miners and delegators when a
-subnet's consensus is unhealthy, and lets developers unit-test incentive mechanisms without a chain.
+**One line:** see what a change to your weights or your subnet's settings would do before you make it, and get told when a
+subnet's consensus is unhealthy. Read-only, no wallet, no TAO.
 
 ## Problem
 
-Bittensor subnets compete for emission, and a subnet's value depends on the integrity of its consensus. Yet the signals
-that predict trouble (one validator holding most stake, validators publishing the same weights, stale validators still
-counted, emission flowing to burn neurons instead of miners, many miner slots behind one IP) are only visible if someone
-pulls the metagraph and computes them. Subnet developers have no standard tool for that and no way to test incentive
-design offline; they find problems after miners complain.
+Validators and subnet owners make changes blind. Deploy new scoring code, and you learn whether consensus clips it from the
+dividends you lose over the next hours. Switch on Yuma3 or move kappa, and you learn the effect on the live subnet. A
+localnet does not answer the question, because it does not have your subnet's validators, stake, bonds and weights.
+
+The second problem is that nobody watches. Which validator really decides, whose weights are stale, whether incentive goes to
+miners or is burned: all of it is on chain, none of it is visible without decoding storage, and it is easy to get wrong. We got
+it wrong ourselves (see [corrections](FINDINGS.md#corrections-to-earlier-versions-of-this-page)).
 
 ## Solution
 
-* `subnetlint scan` turns a live or recorded metagraph into a scored report with 24 documented rules, severity, uid
-  evidence and remedies (terminal, JSON, HTML).
-* `--previous` adds lagged weight-copy detection from two snapshots.
-* `subnetlint sim` and the pytest plugin give developers a synthetic subnet generator and an offline Yuma-style consensus
-  model for deterministic tests.
-* A GitHub Action fails a pipeline when a subnet's health regresses.
-* `subnetlint archive` stores snapshots permanently on Arweave, so a finding can be re-checked by anyone after ordinary
-  nodes have discarded the state. Four full surveys (570 snapshots) are already published and verify with one command.
+* `subnetlint forecast` takes the live state of any subnet and computes the next epochs twice: as things stand, and with your
+  weights or settings. It also says why the chain would reject or ignore your weights.
+* `subnetlint scan` turns a subnet into a report with 25 documented rules: severity, uids, reason, remedy. Terminal, JSON,
+  HTML.
+* A pytest plugin and a GitHub Action put both into a team's normal workflow. A baseline keeps CI green until something
+  new breaks.
+* `subnetlint archive` stores snapshots permanently, so that anyone can re-check a finding later.
+
+**Evidence.** On 2026-12-22 we recomputed the latest epoch of all 142 subnets. Incentive matched the chain to 1/65535, the
+smallest step it can store, for every uid on every subnet. So did consensus, validator trust and dividends on the 132
+subnets where they can be compared. Anyone can repeat it: `subnetlint replay --netuid N`.
 
 ## Who uses it
 
-| User | Job to be done |
+| User | What for |
 |---|---|
-| Subnet owner / core team | Continuous health check; catch validator drift, copiers, immunity-period churn |
-| Validator teams | Verify their own weights are not clipped or stale before they lose dividends |
-| Miners | Check whether a subnet pays a competitive market before registering |
-| Delegators and analysts | Compare subnets on concentration and copy-risk, not just emission |
-| Subnet developers | Test scoring code against cheaters in pytest, with no TAO |
+| Validator teams | Test new scoring weights against the live subnet before deploying |
+| Subnet owners | Preview a hyperparameter change; get a failing check when health regresses |
+| Subnet developers | Test scoring code against cheaters in pytest, without a chain |
+| Miners | See whether a subnet pays miners, and who decides, before registering |
+| Delegators and analysts | Compare subnets on concentration, not only on emission |
 
-## Why it is different
+## How it differs from other tools
 
-* Read-only by construction: no wallet or key material is ever loaded, so it is safe to run in CI.
-* No SDK dependency: a small JSON-RPC client with a single numpy dependency; installs anywhere Python 3.9 runs.
-* Snapshots and synthetic scenarios make every check reproducible and testable.
-* Findings carry the *why* and the *fix*, not only a number.
-* Claims stay checkable: the archive exposed a mistake in our own first survey, and the correction is published the same
-  way (see [CHANGELOG.md](../CHANGELOG.md)).
+Local simulators and test chains start from a subnet you make up. Dashboards show what already happened. subnetlint starts from
+a real subnet as it is now and answers "what if". It needs neither the SDK nor a node: one dependency (numpy), Python 3.9 or
+newer.
 
 ## Interoperability and extensibility
 
-Plain-JSON reports and snapshots, stable rule codes, `--network` accepts any node URL, rules are small pure functions
-with a documented extension path, and the pytest plugin works with any Python subnet template.
+Weight files have the shape the SDK's `set_weights` takes. Reports and snapshots are plain JSON with stable rule codes.
+`--network` accepts any node URL. A rule is a small pure function with a
+[documented way to add one](ARCHITECTURE.md). The pytest plugin works with any Python subnet template.
 
 ## Go-to-market
 
-1. **Open source (MIT), developer-first.** Publish on PyPI and the GitHub Marketplace action; README quick start works in
-   one minute on any subnet.
-2. **Proof by survey.** Publish periodic "state of the metagraph" reports covering every subnet (see
-   [FINDINGS.md](FINDINGS.md)); each report is shareable content and drives installs.
-3. **Embed in subnet templates.** Offer the pytest fixtures and the CI action as optional additions to subnet starter kits
-   so new subnets inherit health checks.
-4. **Community loop.** Rules are small and documented; subnet teams contribute rules specific to their mechanism.
-5. **Sustainability.** Free core; optional hosted history, alerting and badge endpoints for subnet owners and delegator
-   dashboards (planned, not part of this submission).
+1. **Validators first.** They lose money on the exact mistake `forecast` catches. The first step is one command on their own
+   uid, with no setup.
+2. **Into the pipeline.** The pytest fixture and the GitHub Action, offered to subnet templates as optional additions.
+3. **Proof by survey.** A regular report on every subnet, with the raw data archived.
+4. **Sustainability.** Free MIT core. Possible paid service later: hosted history and alerts for subnet teams. Planned, not part
+   of this submission.
 
 ## Roadmap
 
-Multiple mechanisms per subnet, root-stake aware consensus replay, historical trend reports across snapshot series,
-alert webhooks, rule plug-ins loaded from a subnet's own repository.
+A PyPI release, more than one mechanism per subnet, trends over a series of snapshots, alert webhooks, rules loaded from a
+subnet's own repository.

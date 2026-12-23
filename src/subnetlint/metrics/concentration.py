@@ -6,11 +6,32 @@ from ..findings import Finding
 from .stats import gini, nakamoto, top_share
 
 
+def _withheld(m, v, tot, met):
+    """SL104 when the owner's uids are known: what the chain burns or recycles, and what other validators keep."""
+    own = m.owner_uids
+    others = [int(u) for u in v if u not in own]
+    burned = float(m.incentive[own].sum() / tot) if tot > 0 and own else 0.0
+    kept = float(m.incentive[others].sum() / tot) if tot > 0 and others else 0.0
+    met["incentive_withheld"] = burned
+    if burned + kept < 0.1:
+        return []
+    parts = []
+    if burned > 0:
+        parts.append("%.0f%% of miner incentive goes to the subnet owner's hotkeys, where the chain burns or recycles it"
+                     % (100 * burned))
+    if kept >= 0.005:
+        parts.append("%.0f%% goes to other validators" % (100 * kept))
+    uids = [u for u in own + others if m.incentive[u] > 0]
+    return [Finding("SL104", "medium" if burned + kept >= 0.5 else "low", "; ".join(parts) + ".",
+                    sorted(uids, key=lambda u: -m.incentive[u])[:8],
+                    {"share": round(burned + kept, 4), "withheld": round(burned, 4)})]
+
+
 def check(m, cfg):
     f, met = [], {}
     v = m.validators()
     vs = m.stake[v]
-    if vs.sum() > 0:
+    if vs.sum() > 0 and not m.null_consensus:
         t1, nk = top_share(vs, 1), nakamoto(vs, 0.5)
         met.update(validator_stake_gini=gini(vs), validator_stake_top1=t1, validator_stake_nakamoto=nk)
         if t1 > 0.5 or nk == 1:
@@ -28,9 +49,11 @@ def check(m, cfg):
                              % (nk, 100 * t1), [int(u) for u in order],
                              {"top1_share": round(t1, 4), "nakamoto": nk}))
     tot = m.incentive.sum()
+    if m.owner_uids is not None:
+        f += _withheld(m, v, tot, met)
     vshare = float(m.incentive[v].sum() / tot) if tot > 0 else 0.0
     met["incentive_to_validators"] = vshare
-    if vshare >= 0.1:
+    if vshare >= 0.1 and m.owner_uids is None:      # snapshots before 0.3.0 do not say which uids belong to the owner
         top = v[np.argsort(-m.incentive[v])][:3]
         f.append(Finding("SL104", "medium" if vshare >= 0.5 else "low",
                          "%.0f%% of all incentive goes to validator-permit neurons (largest: uid %d with %.0f%%), not to miners."
@@ -51,7 +74,7 @@ def check(m, cfg):
                              % (100 * t1, earners, len(mi), g), [int(u) for u in top],
                              {"top1_share": round(t1, 4), "earners": earners, "gini": round(g, 3)}))
     d = m.dividends[v]
-    if d.sum() > 0:
+    if d.sum() > 0 and not m.null_consensus:
         t1 = top_share(d, 1)
         met["dividend_top1"] = t1
         if t1 > 0.7 and len(v) > 2:

@@ -32,7 +32,12 @@ DEFAULTS = {
     "Tempo": "6801", "ImmunityPeriod": "0010", "ActivityCutoff": "8813", "MinAllowedWeights": "0004",
     "MaxWeightsLimit": "ffff", "WeightsSetRateLimit": "6400000000000000", "CommitRevealWeightsEnabled": "01",
     "MaxAllowedUids": "0001",
+    # block 9781014, runtime 601
+    "ActivityCutoffFactorMilli": "41360000", "Kappa": "ff7f", "BondsPenalty": "ffff", "BondsMovingAverage": "a0bb0d0000000000",
+    "AlphaValues": "33b366e6", "AlphaSigmoidSteepness": "e803", "LiquidAlphaConsensusMode": "02", "MechanismCountCurrent": "01",
 }
+# Maps keyed by netuid use the Identity hasher unless listed here.
+HASHERS = {"Yuma3On": "blake", "LiquidAlphaOn": "blake", "MechanismCountCurrent": "twox"}
 RAO = 1e9
 PALLET = "SubtensorModule"
 
@@ -107,6 +112,17 @@ def u16(x: int) -> bytes:
     return struct.pack("<H", x)
 
 
+def netuid_key(item: str, netuid: int) -> bytes:
+    """Storage key of a per-subnet value."""
+    nu = u16(netuid)
+    kind = HASHERS.get(item)
+    if kind == "blake":
+        nu = blake2_128_concat(nu)
+    elif kind == "twox":
+        nu = struct.pack("<Q", xxh64(nu, 0)) + nu
+    return prefix(item) + nu
+
+
 # ------------------------------------------------------------------ SS58 ---
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -150,6 +166,15 @@ def dec_pairs(b: Optional[bytes]) -> Tuple[np.ndarray, np.ndarray]:
     n, p = compact(b)
     a = np.frombuffer(b, dtype="<u2", count=2 * n, offset=p).reshape(n, 2)
     return a[:, 0].astype(int), a[:, 1].astype(np.float64)
+
+
+def dec_family(b: Optional[bytes]) -> List[Tuple[float, bytes]]:
+    """ParentKeys / ChildKeys: a list of (share of stake, hotkey)."""
+    if not b:
+        return []
+    n, p = compact(b)
+    return [(int.from_bytes(b[p + 40 * i:p + 40 * i + 8], "little") / float(2 ** 64 - 1), b[p + 40 * i + 8:p + 40 * i + 40])
+            for i in range(n)]
 
 
 def dec_int(b: Optional[bytes], width: int) -> int:
@@ -204,6 +229,8 @@ class Client:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     out = json.load(r)
                 if "error" in out:
+                    if out["error"].get("code") == 429 or "rate limit" in str(out["error"]).lower():
+                        raise OSError("rate limited by the node")          # retried below, with backoff
                     raise RpcError("%s: %s" % (method, out["error"]))
                 return out["result"]
             except RpcError:
@@ -253,17 +280,31 @@ class Client:
         return sorted(set(nets))
 
 
-def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Client] = None) -> Metagraph:
-    """Download a full metagraph for ``netuid`` at the latest finalized block."""
+CONSENSUS_MODES = {0: "yuma", 1: "null"}
+LIQUID_MODES = {0: "current", 1: "previous", 2: "auto"}
+
+
+def inherit(own: Dict[bytes, float], parents: Dict[bytes, list], children: Dict[bytes, list], key: bytes) -> float:
+    """Stake a hotkey really votes with: its own, minus what it delegates to child keys, plus what parents delegate to it."""
+    kept = max(0.0, 1.0 - sum(share for share, _ in children.get(key, [])))
+    return own.get(key, 0.0) * kept + sum(share * own.get(p, 0.0) for share, p in parents.get(key, []))
+
+
+def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Client] = None,
+                    at: Optional[str] = None) -> Metagraph:
+    """Download a full metagraph for ``netuid`` at block hash ``at`` (default: the latest finalized block)."""
     c = client or Client(network)
-    at, block = c.head()
+    if at is None:
+        at, block = c.head()
+    else:
+        block = int(c.call("chain_getHeader", [at])["number"], 16)
     nu = u16(netuid)
-    items = [("SubnetworkN", 2), ("Incentive", 2), ("Dividends", 2), ("Consensus", 2),
-             ("ValidatorTrust", 2), ("Emission", 8), ("ValidatorPermit", 1), ("Active", 1),
-             ("LastUpdate", 8), ("Tempo", 2), ("ImmunityPeriod", 2), ("ActivityCutoff", 2),
-             ("MinAllowedWeights", 2), ("MaxWeightsLimit", 2), ("WeightsSetRateLimit", 8),
-             ("CommitRevealWeightsEnabled", 1), ("MaxAllowedUids", 2), ("Burn", 8)]
-    raw0 = dict(zip([i for i, _ in items], c.query([prefix(i) + nu for i, _ in items], at)))
+    items = ["SubnetworkN", "Incentive", "Dividends", "Consensus", "ValidatorTrust", "Emission", "ValidatorPermit", "Active",
+             "LastUpdate", "Tempo", "ImmunityPeriod", "ActivityCutoffFactorMilli", "MinAllowedWeights", "MaxWeightsLimit",
+             "WeightsSetRateLimit", "CommitRevealWeightsEnabled", "MaxAllowedUids", "Burn", "SubnetEpochConsensus", "Kappa",
+             "Yuma3On", "BondsPenalty", "BondsMovingAverage", "LiquidAlphaOn", "LiquidAlphaConsensusMode", "AlphaValues",
+             "AlphaSigmoidSteepness", "MechanismCountCurrent", "SubnetOwner", "SubnetOwnerHotkey", "LastEpochBlock"]
+    raw0 = dict(zip(items, c.query([netuid_key(i, netuid) for i in items], at)))
     n = dec_int(raw0["SubnetworkN"], 2)
     if n == 0:
         raise RpcError("subnet %d does not exist or has no neurons" % netuid)
@@ -286,44 +327,82 @@ def fetch_metagraph(netuid: int, network: str = "finney", client: Optional[Clien
     pub = c.query([prefix("Keys") + nu + u16(i) for i in range(n)], at)
     keybytes = [p if p else b"\0" * 32 for p in pub]
     hotkeys = [ss58(k) for k in keybytes]
+    uid_of = {k: i for i, k in enumerate(keybytes)}
     reg = c.query([prefix("BlockAtRegistration") + nu + u16(i) for i in range(n)], at)
     registered_at = np.array([dec_int(r, 8) for r in reg], dtype=np.int64)
-    stakes = c.query([prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + nu for k in keybytes], at)
-    alpha = np.array([dec_int(s, 8) for s in stakes], dtype=float) / RAO
-    axons_raw = c.query([prefix("Axons") + nu + blake2_128_concat(k) for k in keybytes], at)
-    axons = [dec_axon(a) for a in axons_raw]
+    axons = [dec_axon(a) for a in c.query([prefix("Axons") + nu + blake2_128_concat(k) for k in keybytes], at)]
 
+    # The chain burns or recycles miner incentive that lands on any hotkey of the subnet owner.
+    owner_key = raw0["SubnetOwnerHotkey"]
+    owner_uid = uid_of.get(owner_key) if owner_key else None
+    owned = c.one(prefix("OwnedHotkeys") + blake2_128_concat(raw0["SubnetOwner"]), at) if raw0["SubnetOwner"] else None
+    owner_keys = [owned[p:p + 32] for p in range(compact(owned)[1], len(owned), 32)] if owned else []
+    owner_uids = sorted({uid_of[k] for k in owner_keys + [owner_key] if k in uid_of})
+
+    # Effective stake. Root stake and child keys only matter for hotkeys that can vote; under Null consensus that is all.
+    mode = CONSENSUS_MODES.get(dec_int(raw0["SubnetEpochConsensus"], 1), "unknown")
+    voters = [k for i, k in enumerate(keybytes) if permit[i] or i == owner_uid or mode == "null"]
+    fam = c.query([prefix(item) + blake2_128_concat(k) + nu for item in ("ParentKeys", "ChildKeys") for k in voters], at)
+    parents = {k: dec_family(b) for k, b in zip(voters, fam)}
+    children = {k: dec_family(b) for k, b in zip(voters, fam[len(voters):])}
+    # Delegation from a parent whose total stake is too small is stored but has no effect, except on the parent's own subnet.
+    family = sorted(set(voters) | {p for rows in parents.values() for _, p in rows})
+    flags = c.query([prefix("ChildkeyThresholdSuspended") + blake2_128_concat(k) for k in family], at)
+    inert = {k for k, flag in zip(family, flags) if flag is not None and k != owner_key}
+    parents = {k: [r for r in rows if r[1] not in inert] for k, rows in parents.items()}
+    children = {k: [] if k in inert else rows for k, rows in children.items()}
+    outside = sorted({p for rows in parents.values() for _, p in rows} - set(keybytes))
+    holders = keybytes + outside
+    own_alpha = {k: dec_int(s, 8) / RAO for k, s in zip(holders, c.query(
+        [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + nu for k in holders], at))}
+    rooted = sorted(set(voters) | {p for rows in parents.values() for _, p in rows})
+    own_root = {k: dec_int(s, 8) / RAO for k, s in zip(rooted, c.query(
+        [prefix("TotalHotkeyAlpha") + blake2_128_concat(k) + u16(0) for k in rooted], at))}
     tao_weight = dec_int(c.one(prefix("TaoWeight"), at), 8) / float(2 ** 64)
+    alpha = np.array([own_alpha[k] for k in keybytes])
     root = np.zeros(n)
-    vv = [i for i in range(n) if permit[i]]
-    for i, r in zip(vv, c.query([prefix("TotalHotkeyAlpha") + blake2_128_concat(keybytes[i]) + u16(0) for i in vv], at)):
-        root[i] = dec_int(r, 8) / RAO
-    stake = alpha + tao_weight * root
+    stake = alpha.copy()
+    for k in voters:
+        i = uid_of[k]
+        root[i] = own_root[k]
+        stake[i] = inherit(own_alpha, parents, children, k) + tao_weight * inherit(own_root, parents, children, k)
 
-    W = np.zeros((n, n))
-    vidx = [i for i in range(n) if permit[i]]
-    wraw = c.query([prefix("Weights") + nu + u16(i) for i in vidx], at)
-    for i, raw in zip(vidx, wraw):
-        uids, vals = dec_pairs(raw)
-        ok = uids < n
-        uids, vals = uids[ok], vals[ok]
-        if vals.sum() > 0:
-            W[i, uids] = vals / vals.sum()
+    W, B = np.zeros((n, n)), np.zeros((n, n))
+    vidx = [uid_of[k] for k in voters]
+    rows = c.query([prefix(item) + nu + u16(i) for item in ("Weights", "Bonds") for i in vidx], at)
+    for i, wraw, braw in zip(vidx, rows, rows[len(vidx):]):
+        for mat, raw in ((W, wraw), (B, braw)):
+            uids, vals = dec_pairs(raw)
+            ok = uids < n
+            mat[i, uids[ok]] = vals[ok]
+        if W[i].sum() > 0:
+            W[i] /= W[i].sum()
 
     p = lambda item, w: dec_param(item, raw0[item], w)  # noqa: E731
-
+    tempo = p("Tempo", 2)
     params = Params(
-        tempo=p("Tempo", 2), immunity_period=p("ImmunityPeriod", 2),
-        activity_cutoff=p("ActivityCutoff", 2), min_allowed_weights=p("MinAllowedWeights", 2),
+        tempo=tempo, immunity_period=p("ImmunityPeriod", 2),
+        # The older ActivityCutoff item still exists but the runtime no longer reads it.
+        activity_cutoff=max(1, p("ActivityCutoffFactorMilli", 4) * tempo // 1000),
+        min_allowed_weights=p("MinAllowedWeights", 2),
         max_weights_limit=p("MaxWeightsLimit", 2), weights_rate_limit=p("WeightsSetRateLimit", 8),
         commit_reveal=bool(p("CommitRevealWeightsEnabled", 1)), max_allowed_uids=p("MaxAllowedUids", 2),
         burn=p("Burn", 8) / RAO,
+        consensus_mode=mode,
+        kappa=p("Kappa", 2), yuma3=bool(p("Yuma3On", 1)), bonds_penalty=p("BondsPenalty", 2),
+        bonds_moving_avg=p("BondsMovingAverage", 8), liquid_alpha=bool(p("LiquidAlphaOn", 1)),
+        liquid_alpha_mode=LIQUID_MODES.get(p("LiquidAlphaConsensusMode", 1), "auto"),
+        alpha_low=p("AlphaValues", 4) & 0xFFFF, alpha_high=p("AlphaValues", 4) >> 16,
+        alpha_steepness=p("AlphaSigmoidSteepness", 2), stake_threshold=dec_int(c.one(prefix("StakeThreshold"), at), 8) / RAO,
+        mechanisms=p("MechanismCountCurrent", 1),
     )
     m = Metagraph(netuid=netuid, block=block, hotkeys=hotkeys, stake=stake, incentive=incentive,
                   dividends=dividends, emission=emission, validator_trust=vtrust,
                   consensus=consensus, validator_permit=permit, active=active,
                   last_update=last_update, registered_at=registered_at, weights=W,
-                  axons=axons, alpha_stake=alpha, root_stake=root, tao_weight=tao_weight, params=params, network=c.network, source="chain")
+                  axons=axons, alpha_stake=alpha, root_stake=root, tao_weight=tao_weight, bonds=B,
+                  owner_uid=owner_uid, owner_uids=owner_uids, last_epoch=dec_int(raw0["LastEpochBlock"], 8),
+                  params=params, network=c.network, source="chain")
     m.validate()
     return m
 

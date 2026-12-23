@@ -1,0 +1,110 @@
+import json
+
+import numpy as np
+import pytest
+
+from subnetlint.cli import main
+from subnetlint.forecast import find_uid, forecast, load_weights, parse_setting, with_weights
+from subnetlint.model import save_snapshot
+from subnetlint.sim import synthetic
+
+
+@pytest.fixture
+def m():
+    return synthetic(seed=5)
+
+
+def favour(m, uid):
+    return {int(uid): 1.0}
+
+
+def test_without_a_change_there_is_only_a_baseline(m):
+    fc = forecast(m)
+    assert fc.new is None and fc.block == m.block + m.params.tempo
+    assert abs(fc.base.incentive.sum() - 1) < 1e-9
+
+
+def test_same_weights_change_nothing(m):
+    fc = forecast(m, uid=0, weights={int(u): float(m.weights[0, u]) for u in np.flatnonzero(m.weights[0])})
+    assert np.abs(fc.new.incentive - fc.base.incentive).max() < 1e-4
+    assert fc.new.validator_trust[0] == pytest.approx(fc.base.validator_trust[0], abs=1e-3)
+
+
+def test_off_consensus_weights_cost_trust_and_later_dividends(m):
+    worst = m.miners()[np.argmin(m.incentive[m.miners()])]
+    one = forecast(m, uid=0, weights=favour(m, worst))
+    many = forecast(m, uid=0, weights=favour(m, worst), epochs=30)
+    assert one.new.validator_trust[0] < 0.1 < one.base.validator_trust[0]
+    assert many.new.dividends[0] < one.new.dividends[0] < one.base.dividends[0]
+
+
+def test_input_is_not_modified(m):
+    before = m.weights.copy(), m.last_update.copy(), m.params.kappa
+    forecast(m, [("kappa", 40000)], 0, favour(m, 20), epochs=3)
+    assert (m.weights == before[0]).all() and (m.last_update == before[1]).all() and m.params.kappa == before[2]
+
+
+@pytest.mark.parametrize("setup,text", [
+    (lambda m: m.validator_permit.__setitem__(0, False), "no validator permit"),
+    (lambda m: setattr(m.params, "stake_threshold", 1e9), "below the chain's threshold"),
+    (lambda m: setattr(m.params, "min_allowed_weights", 8), "requires 8"),
+    (lambda m: setattr(m.params, "max_weights_limit", 6553), "allows 10.0%"),
+    (lambda m: m.last_update.__setitem__(0, m.block - 40), "again in 60 blocks"),
+])
+def test_reasons_the_chain_would_refuse_or_ignore(m, setup, text):
+    setup(m)
+    _, notes = with_weights(m, 0, {20: 1.0, 21: 1.0})
+    assert any(text in n for n in notes), notes
+
+
+def test_accepts_the_usual_weight_files(tmp_path):
+    p = tmp_path / "w.json"
+    for d in ({"uids": [3, 9], "weights": [1, 3]}, {"3": 1, "9": 3}, [[3, 1], [9, 3]]):
+        p.write_text(json.dumps(d))
+        assert load_weights(str(p)) == {3: 1.0, 9: 3.0}
+    for bad in ('{"uids": [1], "weights": []}', '{"1": -1}', '{"1": NaN}', "[[1, 1], [1, 2]]", "7", '{"uids": [1]}', "x"):
+        p.write_text(bad)
+        with pytest.raises(ValueError):
+            load_weights(str(p))
+
+
+def test_settings_are_parsed_and_checked():
+    assert parse_setting("kappa=0.5") == ("kappa", 32767)
+    assert parse_setting("yuma3=on") == ("yuma3", True)
+    assert parse_setting("consensus_mode=null") == ("consensus_mode", "null")
+    for bad in ("kappa", "kappa=2", "yuma3=maybe", "tempo=5", "bonds_moving_avg=1000001", "activity_cutoff=-1"):
+        with pytest.raises(ValueError):
+            parse_setting(bad)
+
+
+def test_find_uid(m):
+    assert find_uid(m, "7") == 7 and find_uid(m, m.hotkeys[9]) == 9
+    with pytest.raises(ValueError):
+        find_uid(m, "999")
+
+
+def test_cli(tmp_path, m, capsys):
+    s, w = str(tmp_path / "s.json.gz"), tmp_path / "w.json"
+    save_snapshot(m, s)
+    w.write_text(json.dumps({"20": 1}))
+    base = ["forecast", "--snapshot", s]
+    assert main(base) == 0
+    assert "next epoch around block" in capsys.readouterr().out
+    assert main(base + ["--uid", "0", "--weights", str(w), "--min-vtrust", "0.5"]) == 2
+    assert "is below 0.500" in capsys.readouterr().err
+    assert main(base + ["--set", "yuma3=on", "--epochs", "5", "--format", "json"]) == 0
+    d = json.loads(capsys.readouterr().out)
+    assert d["epochs"] == 5 and d["changes"] == ["yuma3: False -> True"]
+    assert sum(v["dividends"]["changed"] for v in d["validators"]) == pytest.approx(1, abs=1e-4)
+    for wrong in (["--weights", str(w)], ["--min-vtrust", "1"], ["--set", "x=1"], ["--epochs", "0"], ["--uid", "0", "--weights", "none.json"]):
+        assert main(base + wrong) == 1
+        assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_fixture_is_registered(pytester):
+    pytester.makepyfile("""
+        def test_it(make_subnet, run_forecast):
+            m = make_subnet(seed=1)
+            assert run_forecast(m, uid=0, weights={20: 1.0}).new.validator_trust[0] < 0.2
+    """)
+    pytester.runpytest().assert_outcomes(passed=1)

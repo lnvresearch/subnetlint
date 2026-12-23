@@ -53,10 +53,17 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
     L.append("health score %s/100  grade %s   high %d  medium %d  low %d  info %d"
              % (b(str(rep.score)), b(rep.grade), rep.count("high"), rep.count("medium"), rep.count("low"), rep.count("info")))
     L.append("")
+    fresh = rep.new_findings()
     L.append(b("FINDINGS") + (" (none)" if not rep.findings else ""))
+    if rep.baseline is not None:
+        gone = rep.resolved()
+        L.append("  %d new or worse than the baseline (marked +), %d already known%s"
+                 % (len(fresh), len(rep.findings) - len(fresh), ", resolved: " + " ".join(gone) if gone else ""))
     for f in sorted(rep.findings, key=lambda f: (-sev_rank(f.severity), f.code)):
         parts = textwrap.wrap(f.message, width - 18) or [""]
         L.append("  %s %s  %s" % (c("[%-6s]" % f.severity.upper(), f.severity), f.code, parts[0]))
+        if rep.baseline is not None and any(f is x for x in fresh):
+            L[-1] = b("+") + L[-1][1:]
         L += [" " * 18 + x for x in parts[1:]]
         if f.uids:
             u = ", ".join(str(x) for x in f.uids[:12]) + (" ..." if len(f.uids) > 12 else "")
@@ -81,5 +88,7 @@ def render_text(rep, color: bool = False, verbose: bool = False, width: int = 0)
     L.append(b("PARAMETERS"))
     L += textwrap.wrap("tempo %d, immunity %d, activity_cutoff %d, rate_limit %d, min_weights %d, commit_reveal %s"
                        % (p.tempo, p.immunity_period, p.activity_cutoff, p.weights_rate_limit, p.min_allowed_weights,
-                          {True: "on", False: "off"}.get(p.commit_reveal, "unknown")), width - 2, initial_indent="  ", subsequent_indent="  ")
+                          {True: "on", False: "off"}.get(p.commit_reveal, "unknown"))
+                       + (", consensus %s%s" % ("Yuma3" if p.yuma3 and not m.null_consensus else p.consensus_mode.capitalize(),
+                                                ", liquid alpha" if p.liquid_alpha else "") if p.consensus_mode else ""), width - 2, initial_indent="  ", subsequent_indent="  ")
     return "\n".join(L) + "\n"

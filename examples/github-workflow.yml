@@ -1,6 +1,8 @@
 # Drop into .github/workflows/ of your subnet repository.
-# Scans your live subnet every 6 hours and fails when a high-severity finding appears
-# (for example a stale validator bloc or identical validator weights).
+# Scans your live subnet every 6 hours and fails when a high-severity finding appears that you have not accepted yet.
+#
+# Most subnets have some high findings today. Accept the current ones once, and commit the file:
+#   subnetlint scan --netuid 1 --format json -o subnetlint-baseline.json
 name: subnet-health
 on:
   schedule:
@@ -12,18 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
-      - run: pip install "git+https://gitlab.com/lnvresearch/subnetlint.git"
-      - name: Record snapshot and lint it
-        run: |
-          subnetlint snapshot --netuid 1 -o snap.json.gz          # replace 1 with your netuid
-          subnetlint scan --snapshot snap.json.gz --format html -o report.html
-          subnetlint scan --snapshot snap.json.gz --fail-on high
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: subnet-report, path: report.html}
-
-# Or use the bundled composite action:
-#   - uses: lnvresearch/subnetlint@main
-#     with: {netuid: "1", fail-on: "high"}
+      - uses: lnvresearch/subnetlint@main
+        with:
+          netuid: "1"                              # your netuid
+          fail-on: "high"
+          baseline: "subnetlint-baseline.json"     # leave out to fail on every high finding

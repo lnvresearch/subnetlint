@@ -2,7 +2,9 @@
 
 Every finding has a stable code. `subnetlint explain SL302` prints the same text. Thresholds live in `subnetlint.Config` and can be overridden in code.
 
-Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAlpha(hotkey, netuid)`) plus `TaoWeight` times its root-network TAO (`TotalHotkeyAlpha(hotkey, 0)`). The health score is 100 minus 12 per high, 5 per medium and 2 per low finding (floor 0).
+Stake means effective consensus stake, computed like the runtime does: subnet alpha (`TotalHotkeyAlpha(hotkey, netuid)`) plus `TaoWeight` times root-network TAO (`TotalHotkeyAlpha(hotkey, 0)`), each after subtracting what the hotkey delegates to child keys and adding what parent keys delegate to it.
+
+Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data the new behaviour needs and are still judged the old way, so that archived reports can be reproduced; this is noted where it applies. The health score is 100 minus 12 per high, 5 per medium and 2 per low finding (floor 0).
 
 ## SL101  Validator stake concentration
 
@@ -22,15 +24,22 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 - **Why it matters:** Most validator emission flows to one validator, which usually means the rest are clipped or stale.
 - **What to do:** Check the other validators' versions and weight cadence (see SL201, SL204).
 
-## SL104  Incentive routed to validator neurons
+## SL104  Incentive withheld from miners
 
-- **Trigger:** low if >=10% of total incentive lands on validator-permit uids; medium if >=50%.
-- **Why it matters:** Incentive that lands on permitted validator uids never reaches miners. Often this is deliberate (the owner neuron receiving burned incentive when miners score nothing), but a large share means the subnet is mostly not paying the people it is meant to reward.
-- **What to do:** Confirm the uid is the owner/burn neuron; if not, check which validators weight it and why.
+- **Trigger:** low if >=10% of miner incentive lands on the subnet owner's hotkeys or on validator-permit uids; medium if >=50%. The message separates the two. The owner's hotkeys are the hotkeys of the owner coldkey plus the registered owner hotkey, the same set the chain uses to decide what to burn or recycle.
+- **Why it matters:** Incentive that lands on the subnet owner's hotkeys is burned or recycled by the chain, and incentive on other validator uids stays with validators. Burning is often deliberate, but a large share means the subnet is mostly not paying the people it is meant to reward.
+- **What to do:** If you burn on purpose, publish the schedule so miners can plan. If not, check which validators weight these uids and why.
+- **Older snapshots:** the owner is not recorded, so all incentive on validator-permit uids is counted.
+
+## SL105  Null consensus: one validator decides
+
+- **Trigger:** medium whenever `SubnetEpochConsensus` is Null. The rules about how validators relate to each other (SL101, SL103, SL202, SL204-SL206, SL301, SL302, SL601) do not apply then and are skipped; SL201 and SL203 look at the deciding validator only.
+- **Why it matters:** The subnet runs Null consensus instead of Yuma. The weights of the single highest-stake validator are used as they are, nothing clips them, and dividends follow stake whether or not a validator does any work.
+- **What to do:** Confirm this is intended and tell miners who sets the weights. The owner can switch the subnet back to Yuma.
 
 ## SL201  Stale validators
 
-- **Trigger:** validators with stake whose last weight-set is older than `activity_cutoff`. high if all stale or >=25% of validator stake; medium >=1%; else low.
+- **Trigger:** validators with stake whose last weight-set is older than the activity cutoff (`ActivityCutoffFactorMilli` / 1000 x tempo). high if all stale or >=25% of validator stake; medium >=1%; else low.
 - **Why it matters:** A validator that has not set weights within the activity cutoff stops earning and stops counting, yet its stake may still be visible in stake-based statistics.
 - **What to do:** Alert validator teams; check the validator process, wallet, and the weights rate limit.
 
@@ -60,7 +69,7 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 
 ## SL206  Degenerate weight vectors
 
-- **Trigger:** all weight on one uid, or near-uniform weights (max/min < 1.05) across >=90% of miners.
+- **Trigger:** all weight on one uid, or near-uniform weights (max/min < 1.05) across >=90% of miners. All weight on the subnet owner's uid does not count: that is a vote to burn, see SL104.
 - **Why it matters:** Uniform weights across every miner, or all weight on a single uid, carry little information and usually indicate a validator that is not really evaluating miners.
 - **What to do:** Inspect the validator's scoring step; fall back to the previous scores rather than uniform weights.
 
@@ -93,11 +102,10 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 - **Why it matters:** A large fraction of neurons is still inside its immunity period: slots are recycled quickly, so miners rarely have time to be evaluated.
 - **What to do:** Review immunity period and registration cost against tempo.
 
-## SL403  Inactive neurons earning incentive
+## SL403  Inactive neurons earning incentive (retired)
 
-- **Trigger:** miners flagged inactive that still earn incentive.
-- **Why it matters:** Neurons flagged inactive but still receiving incentive point to stale weights propagating.
-- **What to do:** Re-check validator cadence and the activity cutoff.
+- **Trigger:** none for snapshots recorded by 0.3.0 or later. The chain's active flag only says when a uid last set weights. Miners do not set weights, so this rule described normal miners.
+- **Older snapshots:** still computed (low), so that archived reports can be reproduced.
 
 ## SL404  Shared miner endpoints
 
@@ -154,3 +162,9 @@ Stake means effective consensus stake: the hotkey's subnet alpha (`TotalHotkeyAl
 - **Trigger:** no permitted validator has set weights.
 - **Why it matters:** No permitted validators, or no weights anywhere, so none of the weight checks can run.
 - **What to do:** Confirm the netuid and network.
+
+## SL702  Only the first mechanism was analysed
+
+- **Trigger:** info when the subnet has more than one mechanism.
+- **Why it matters:** The subnet splits its emission over several mechanisms, each with its own weights. subnetlint reads the first.
+- **What to do:** Read incentive and weight findings as statements about mechanism 0 only.

@@ -50,11 +50,16 @@ _r("SL102", "Miner incentive concentration",
 _r("SL103", "Dividend concentration",
    "Most validator emission flows to one validator, which usually means the rest are clipped or stale.",
    "Check the other validators' versions and weight cadence (see SL201, SL204).")
-_r("SL104", "Incentive routed to validator neurons",
-   "Incentive that lands on permitted validator uids never reaches miners. Often this is deliberate "
-   "(the owner neuron receiving burned incentive when miners score nothing), but a large share means "
-   "the subnet is mostly not paying the people it is meant to reward.",
-   "Confirm the uid is the owner/burn neuron; if not, check which validators weight it and why.")
+_r("SL104", "Incentive withheld from miners",
+   "Incentive that lands on the subnet owner's hotkeys is burned or recycled by the chain, and incentive on "
+   "other validator uids stays with validators. Burning is often deliberate, but a large share means the "
+   "subnet is mostly not paying the people it is meant to reward.",
+   "If you burn on purpose, publish the schedule so miners can plan. If not, check which validators weight "
+   "these uids and why.")
+_r("SL105", "Null consensus: one validator decides",
+   "The subnet runs Null consensus instead of Yuma. The weights of the single highest-stake validator are used "
+   "as they are, nothing clips them, and dividends follow stake whether or not a validator does any work.",
+   "Confirm this is intended and tell miners who sets the weights. The owner can switch the subnet back to Yuma.")
 _r("SL201", "Stale validators",
    "A validator that has not set weights within the activity cutoff stops earning and stops counting, "
    "yet its stake may still be visible in stake-based statistics.",
@@ -94,8 +99,10 @@ _r("SL402", "High registration churn",
    "so miners rarely have time to be evaluated.",
    "Review immunity period and registration cost against tempo.")
 _r("SL403", "Inactive neurons earning incentive",
-   "Neurons flagged inactive but still receiving incentive point to stale weights propagating.",
-   "Re-check validator cadence and the activity cutoff.")
+   "Retired in 0.3.0. The chain's active flag only says when a uid last set weights. Miners do not set weights, "
+   "so this described normal miners. Still computed for snapshots recorded before 0.3.0, so that archived "
+   "reports can be reproduced.",
+   "Nothing to do.")
 _r("SL404", "Shared miner endpoints",
    "Several miner hotkeys advertising the same IP address are likely one entity (or a proxy) "
    "running multiple slots, which can skew incentive.",
@@ -127,6 +134,9 @@ _r("SL601", "Validator earning far below its stake share",
 _r("SL701", "Unusable subnet data",
    "No permitted validators, or no weights anywhere, so none of the weight checks can run.",
    "Confirm the netuid and network.")
+_r("SL702", "Only the first mechanism was analysed",
+   "The subnet splits its emission over several mechanisms, each with its own weights. subnetlint reads the first.",
+   "Read incentive and weight findings as statements about mechanism 0 only.")
 
 
 @dataclass

@@ -40,7 +40,8 @@ def check(m, cfg):
         f.append(Finding("SL402", "medium" if ish >= 0.5 else "low",
                          "%.0f%% of all neurons are still inside the %d-block immunity period."
                          % (100 * ish, m.params.immunity_period), [], {"share": round(ish, 4)}))
-    ina = (~m.active[mi]) & (inc > 0)
+    # Retired, see findings.py. Kept for older snapshots so that archived reports reproduce.
+    ina = (~m.active[mi]) & (inc > 0) & (m.owner_uids is None)
     if ina.any():
         f.append(Finding("SL403", "low", "%d miners flagged inactive still receive incentive." % ina.sum(),
                          [int(u) for u in mi[ina]][:64], {}))

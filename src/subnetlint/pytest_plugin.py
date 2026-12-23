@@ -5,13 +5,15 @@ Fixtures
 make_subnet        factory for synthetic metagraphs (see ``subnetlint.sim.SCENARIOS``)
 make_subnet_series factory for consecutive snapshots (needed for lagged-copy detection)
 lint_subnet        ``lint`` bound as a fixture
-run_yuma           offline Yuma-style consensus
+run_yuma           offline consensus on plain arrays
+run_forecast       next epoch of a snapshot, with changed weights or settings (``subnetlint.forecast.forecast``)
 chain_snapshot     a recorded snapshot loaded from ``--subnetlint-snapshot=FILE`` (skips if absent)
 """
 from __future__ import annotations
 
 import pytest
 
+from .forecast import forecast
 from .lint import lint as _lint_fn
 from .model import load_snapshot
 from .sim import gen
@@ -41,6 +43,11 @@ def lint_subnet():
 @pytest.fixture
 def run_yuma():
     return yuma
+
+
+@pytest.fixture
+def run_forecast():
+    return forecast
 
 
 @pytest.fixture

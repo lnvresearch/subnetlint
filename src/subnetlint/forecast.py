@@ -1,0 +1,197 @@
+"""What the next epoch pays, and how that changes if a validator sets other weights or the owner changes a setting."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from .metrics.stats import share
+from .model import Metagraph
+from .sim.epoch import U16, EpochResult, next_epoch_block, run_epochs
+
+# Settings that change the arithmetic of an epoch, with the parser for each.
+_BOOL = {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}
+SETTINGS = {"kappa": "share", "bonds_penalty": "share", "alpha_low": "share", "alpha_high": "share", "yuma3": "bool",
+            "liquid_alpha": "bool", "bonds_moving_avg": "int", "alpha_steepness": "int", "activity_cutoff": "int",
+            "consensus_mode": "mode"}
+
+
+def parse_setting(text: str) -> Tuple[str, Any]:
+    """``kappa=0.6`` -> ("kappa", 39321). Shares are written 0..1 and stored as u16, like on chain."""
+    name, eq, val = text.partition("=")
+    kind = SETTINGS.get(name)
+    if not eq or not kind:
+        raise ValueError("--set takes NAME=VALUE with NAME one of: %s" % ", ".join(sorted(SETTINGS)))
+    try:
+        if kind == "bool":
+            return name, _BOOL[val.lower()]
+        if kind == "mode":
+            return name, {"yuma": "yuma", "null": "null"}[val.lower()]
+        num = float(val) if kind == "share" else int(val)
+        if num < 0 or (kind == "share" and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000):
+            raise ValueError
+    except (KeyError, ValueError):
+        raise ValueError("bad value for %s: %r (%s)" % (name, val, {
+            "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "int": "a whole number in range"}[kind]))
+    return name, int(num * U16) if kind == "share" else num
+
+
+def load_weights(path: str) -> Dict[int, float]:
+    """``{"uids": [..], "weights": [..]}``, ``{"12": 0.5, ...}`` or ``[[12, 0.5], ...]``. Any non-negative scale."""
+    with open(path) as fh:
+        d = json.load(fh)
+    try:
+        if isinstance(d, dict) and "uids" in d:
+            if len(d["uids"]) != len(d["weights"]):
+                raise ValueError("uids and weights have different lengths")
+            pairs = list(zip(d["uids"], d["weights"]))
+        else:
+            pairs = list(d.items()) if isinstance(d, dict) else [tuple(x) for x in d]
+        out = {int(u): float(w) for u, w in pairs}
+        if len(out) != len(pairs):
+            raise ValueError("a uid appears twice")
+        if not all(np.isfinite(w) and w >= 0 for w in out.values()):
+            raise ValueError("weights must be finite and not negative")
+    except (TypeError, KeyError, ValueError) as ex:
+        raise ValueError("%s: not a weights file (%s)" % (path, ex))
+    return out
+
+
+def find_uid(m: Metagraph, who: str) -> int:
+    """Accept a uid or a hotkey address."""
+    if who in m.hotkeys:
+        return m.hotkeys.index(who)
+    if who.isdigit() and int(who) < m.n:
+        return int(who)
+    raise ValueError("no uid or hotkey %s on subnet %d" % (who, m.netuid))
+
+
+def with_weights(m: Metagraph, uid: int, weights: Dict[int, float]) -> Tuple[Metagraph, List[str]]:
+    """The subnet as if ``uid`` had just set ``weights``, and the reasons the chain would reject or ignore them."""
+    p, notes = m.params, []
+    bad = sorted(u for u in weights if not 0 <= u < m.n)
+    if bad:
+        raise ValueError("weights name uids that do not exist on subnet %d: %s" % (m.netuid, bad[:8]))
+    row = np.zeros(m.n)
+    for u, w in weights.items():
+        row[u] = w
+    if row.max(initial=0) <= 0:
+        raise ValueError("all weights are zero")
+    row = np.round(row / row.max() * U16)        # what the SDK submits: scaled to a maximum of 65535
+    if not m.validator_permit[uid] and uid != m.owner_uid:
+        notes.append("uid %d has no validator permit, so its weights do not count" % uid)
+    if m.null_consensus and uid != int(np.argmax(m.stake)):
+        notes.append("the subnet runs Null consensus and uid %d is not the highest-stake validator, so its weights do not count" % uid)
+    if p.stake_threshold and m.stake[uid] < p.stake_threshold:
+        notes.append("stake %.0f is below the chain's threshold of %.0f, so its weights do not count" % (m.stake[uid], p.stake_threshold))
+    named = int((row > 0).sum())
+    if named < min(p.min_allowed_weights, m.n) and not (named == 1 and row[uid] > 0):
+        notes.append("only %d uids have weight, the subnet requires %d: the chain would reject this" % (named, p.min_allowed_weights))
+    if row[uid] > 0 and uid != m.owner_uid:
+        notes.append("weight on the validator's own uid is ignored")
+    top = row.max() / row.sum()
+    if p.max_weights_limit < 65535 and top > p.max_weights_limit / U16 and named > 1:
+        notes.append("largest weight is %.1f%%, the subnet allows %.1f%%: the chain would reject this"
+                     % (100 * top, 100 * p.max_weights_limit / U16))
+    wait = m.last_update[uid] + p.weights_rate_limit - m.block
+    if m.weights[uid].any() and wait > 0:
+        notes.append("rate limit: uid %d can set weights again in %d blocks" % (uid, wait))
+    W, lu = m.weights.copy(), m.last_update.copy()
+    W[uid], lu[uid] = row / row.sum(), max(m.block, int(m.registered_at.max()) + 1)
+    return replace(m, weights=W, last_update=lu), notes
+
+
+@dataclass
+class Forecast:
+    metagraph: Metagraph
+    block: int
+    base: EpochResult
+    new: Optional[EpochResult]
+    changes: List[str]
+    notes: List[str]
+    uid: Optional[int] = None
+    epochs: int = 1
+
+    @property
+    def result(self) -> EpochResult:
+        return self.new or self.base
+
+    def to_dict(self) -> Dict[str, Any]:
+        m, r, b = self.metagraph, self.result, self.base
+        ss = share(m.stake * m.validator_permit)
+
+        def pair(name: str, u: int) -> Dict[str, float]:
+            return {"now": round(float(getattr(b, name)[u]), 6), "changed": round(float(getattr(r, name)[u]), 6)}
+
+        inc = np.flatnonzero((b.incentive > 0) | (r.incentive > 0))
+        return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "network": m.network, "block": m.block,
+                "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
+                "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
+                "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
+                                "votes": bool(r.active_stake[u] > 0), "validator_trust": pair("validator_trust", u),
+                                "dividends": pair("dividends", u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
+                "miners": [{"uid": int(u), "hotkey": m.hotkeys[u], "withheld": u in (m.owner_uids or []),
+                            "incentive": pair("incentive", u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
+
+
+def _validators(m: Metagraph) -> List[int]:
+    return [int(u) for u in range(m.n) if m.validator_permit[u] or u == m.owner_uid]
+
+
+def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Optional[int] = None,
+             weights: Optional[Dict[int, float]] = None, epochs: int = 1) -> Forecast:
+    """Compute the next epoch as things stand, and again with the given settings and/or ``uid``'s new weights.
+
+    Bonds build up slowly, so a change needs several ``epochs`` to show its full effect on dividends.
+    """
+    base, changes, notes, cur = run_epochs(m, epochs), [], [], m
+    if weights is not None:
+        if uid is None:
+            raise ValueError("say whose weights these are: --uid UID or hotkey")
+        cur, notes = with_weights(m, uid, weights)
+        changes.append("uid %d sets %d weights" % (uid, sum(w > 0 for w in weights.values())))
+    if settings:
+        cur = replace(cur, params=replace(cur.params, **dict(settings)))
+        changes += ["%s: %s -> %s" % (k, getattr(m.params, k), v) for k, v in settings]
+    if m.params.commit_reveal and not m.null_consensus:
+        notes.append("commit-reveal is on: weights still hidden may be revealed at the epoch and are not included")
+    if (m.params.mechanisms or 1) > 1:
+        notes.append("the subnet has %d mechanisms; this covers the first, the chain blends dividends and trust over all of them" % m.params.mechanisms)
+    return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,
+                    changes, notes, uid, epochs)
+
+
+def render_forecast(fc: Forecast, limit: int = 12) -> str:
+    from .report.text import _t
+
+    d, m = fc.to_dict(), fc.metagraph
+    changed = fc.new is not None
+
+    def cell(k: str, scale: float, fmt: str):
+        def f(r):
+            a, b = fmt % (scale * r[k]["now"]), fmt % (scale * r[k]["changed"])
+            return a if not changed else "%s -> %s" % (a, b) if a != b else a
+        return f
+
+    L = ["subnet %d (%s)  block %d  %s around block %d (in %d blocks)"
+         % (m.netuid, m.network, m.block, "next epoch" if fc.epochs == 1 else "%d epochs ahead," % fc.epochs, fc.block,
+            fc.block - m.block)]
+    L += ["change: " + c for c in fc.changes] + ["note: " + n for n in fc.notes]
+    if changed:
+        L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
+    vals = d["validators"]
+    show = vals[:limit] + [v for v in vals[limit:] if v["uid"] == fc.uid]
+    mark = lambda r: "%d%s" % (r["uid"], " *" if r["uid"] == fc.uid else "")  # noqa: E731
+    L += ["", "VALIDATORS (top by stake)"] + ["  " + x for x in _t(show, [
+        ("uid", mark), ("hotkey", lambda r: r["hotkey"][:10] + ".."), ("stake%", lambda r: "%.1f" % (100 * r["stake_share"])),
+        ("votes", lambda r: "yes" if r["votes"] else "no"),
+        ("vtrust", cell("validator_trust", 1, "%.3f")), ("dividend%", cell("dividends", 100, "%.2f"))])]
+    miners = d["miners"]
+    if changed:
+        miners = sorted(miners, key=lambda r: -abs(r["incentive"]["changed"] - r["incentive"]["now"]))
+    L += ["", "INCENTIVE (%s)" % ("largest changes" if changed else "top uids")] + ["  " + x for x in _t(miners[:limit], [
+        ("uid", mark), ("hotkey", lambda r: r["hotkey"][:10] + ".."), ("incentive%", cell("incentive", 100, "%.2f")),
+        ("", lambda r: "burned/recycled" if r["withheld"] else "")])]
+    return "\n".join(x.rstrip() for x in L) + "\n"

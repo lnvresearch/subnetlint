@@ -83,12 +83,14 @@ def render_html(rep) -> str:
     m = rep.metagraph
     p = m.params
     fl: List[str] = []
+    fresh = rep.new_findings()
     for f in sorted(rep.findings, key=lambda f: (-sev_rank(f.severity), f.code)):
         r = RULES[f.code]
         chips = "".join('<span class="chip mono">uid %d</span>' % u for u in f.uids[:30])
-        fl.append('<details%s><summary><span class="sev %s">%s</span><b>%s</b> %s &mdash; %s</summary>'
+        fl.append('<details%s><summary><span class="sev %s">%s</span><b>%s</b> %s%s &mdash; %s</summary>'
                   '<div>%s</div><p class="why"><b>Why it matters.</b> %s</p><p class="why"><b>What to do.</b> %s</p></details>'
-                  % (" open" if f.severity == "high" else "", f.severity, f.severity.upper(), f.code, e(r.title),
+                  % (" open" if f.severity == "high" else "", f.severity, f.severity.upper(), f.code,
+                     "NEW " if rep.baseline is not None and any(f is x for x in fresh) else "", e(r.title),
                      e(f.message), chips, e(r.why), e(r.fix)))
     if not fl:
         fl.append('<div class="card">No findings. This snapshot passes every check.</div>')
@@ -116,7 +118,7 @@ def render_html(rep) -> str:
 <h1>subnetlint report: subnet %d</h1>
 <div class="sub">network %s &middot; block %d &middot; %d neurons &middot; %d validators &middot; subnetlint %s</div>
 <div class="card top"><div class="score"><b>%d</b><span>grade %s</span></div><div><div class="pills">%s</div>
-<p class="sub" style="margin:8px 0 0">Read-only analysis of public chain state. Stake is subnet alpha plus root TAO weight held by the hotkey.</p></div></div>
+<p class="sub" style="margin:8px 0 0">Read-only analysis of public chain state. Stake is subnet alpha plus weighted root TAO, after child-key delegation.</p></div></div>
 <h2>Findings</h2>%s
 <h2>Key metrics</h2><div class="grid">%s</div>
 <h2>Distribution</h2><div class="grid"><div class="card">%s</div><div class="card">%s</div></div>

@@ -24,7 +24,7 @@ def build_storage(m, pubs):
     st = {}
 
     def put(item, val):
-        st[C.prefix(item) + nu] = val
+        st[C.netuid_key(item, m.netuid)] = val
 
     st[C.prefix("TaoWeight")] = struct.pack("<Q", int(0.18 * 2 ** 64))
     put("SubnetworkN", struct.pack("<H", n))
@@ -38,7 +38,8 @@ def build_storage(m, pubs):
     put("LastUpdate", vec(m.last_update, "<Q"))
     p = m.params
     for item, val, fmt in (("Tempo", p.tempo, "<H"), ("ImmunityPeriod", p.immunity_period, "<H"),
-                           ("ActivityCutoff", p.activity_cutoff, "<H"), ("MinAllowedWeights", p.min_allowed_weights, "<H"),
+                           ("ActivityCutoff", 1, "<H"),        # still on chain, no longer read
+                           ("ActivityCutoffFactorMilli", p.activity_cutoff * 1000 // p.tempo + 1, "<I"), ("MinAllowedWeights", p.min_allowed_weights, "<H"),
                            ("MaxWeightsLimit", p.max_weights_limit, "<H"), ("WeightsSetRateLimit", p.weights_rate_limit, "<Q"),
                            ("CommitRevealWeightsEnabled", int(p.commit_reveal), "<B"), ("MaxAllowedUids", p.max_allowed_uids, "<H"),
                            ("Burn", 0, "<Q")):
@@ -78,5 +79,5 @@ class FakeClient(C.Client):
                                                     if bytes.fromhex(k[2:]) in self.storage else None] for k in ks]}]
         if method == "state_getStorage":
             v = self.storage.get(bytes.fromhex(params[0][2:]))
-            return "0x" + v.hex() if v else None
+            return "0x" + v.hex() if v is not None else None
         raise AssertionError(method)

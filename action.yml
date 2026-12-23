@@ -10,6 +10,12 @@ inputs:
   fail-on:
     description: Fail if a finding of this severity or worse exists (info, low, medium, high)
     default: high
+  baseline:
+    description: Path in your repository to a JSON report of an earlier scan. Only findings that are new or worse than it can fail the job.
+    default: ""
+  ignore:
+    description: Comma separated rule codes to leave out, for example SL101,SL401
+    default: ""
   python-version:
     description: Python version
     default: "3.11"
@@ -24,11 +30,19 @@ runs:
       run: pip install "${{ github.action_path }}"
     - name: Scan
       shell: bash
+      env:
+        NETUID: ${{ inputs.netuid }}
+        NETWORK: ${{ inputs.network }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        BASELINE: ${{ inputs.baseline }}
+        IGNORE: ${{ inputs.ignore }}
       run: |
-        subnetlint scan --netuid "${{ inputs.netuid }}" --network "${{ inputs.network }}" \
-          --format html -o subnetlint-report.html --save subnetlint-snapshot.json.gz || true
-        subnetlint scan --snapshot subnetlint-snapshot.json.gz --format json -o subnetlint-report.json
-        subnetlint scan --snapshot subnetlint-snapshot.json.gz --fail-on "${{ inputs.fail-on }}"
+        opts=(--ignore "$IGNORE")
+        if [ -n "$BASELINE" ]; then opts+=(--baseline "$BASELINE"); fi
+        subnetlint snapshot --netuid "$NETUID" --network "$NETWORK" -o subnetlint-snapshot.json.gz
+        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format html -o subnetlint-report.html
+        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format json -o subnetlint-report.json
+        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --fail-on "$FAIL_ON"
     - uses: actions/upload-artifact@v4
       if: always()
       with:

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "subnetlint"
-version = "0.2.1"
-description = "Metagraph linter and offline simulator for Bittensor subnet developers (read-only)."
+version = "0.3.0"
+description = "Forecast, lint and test Bittensor subnets: what a change would do before you make it (read-only)"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
@@ -14,7 +14,7 @@ keywords = ["bittensor", "subnet", "metagraph", "linter", "yuma", "testing"]
 classifiers = ["License :: OSI Approved :: MIT License", "Programming Language :: Python :: 3", "Topic :: Software Development :: Testing"]
 
 [project.optional-dependencies]
-test = ["pytest>=7", "cryptography>=41"]
+test = ["pytest>=7"]
 arweave = ["cryptography>=41"]
 
 [project.scripts]

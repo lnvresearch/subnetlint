@@ -8,14 +8,14 @@
    snapshot .json(.gz) <-+-> model.Metagraph (numpy arrays + Params)  <---- sim/gen.py (synthetic subnets)
                                    |                                          |
                                    v                                          v
-                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/yuma.py
+                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/epoch.py, forecast.py
                                    |                                          |
                                    v                                          v
                               lint.Report  <----------------------------- pytest plugin / testing.py
                           /        |         \
                    report/text  report/json  report/html
                                    |
-                                  cli.py  (scan, snapshot, list, survey, sim, replay, explain)
+                                  cli.py  (scan, forecast, snapshot, list, survey, sim, replay, explain, archive)
 ```
 
 ## Design choices
@@ -30,7 +30,8 @@ material and issues no extrinsics.
 **One consistent block.** All reads for a scan are pinned to the same finalized block hash, so a metagraph is a coherent
 snapshot even while the chain moves.
 
-**Snapshots are first class.** `subnetlint snapshot` writes a compact file (about 12 KB for a 256-neuron subnet).
+**Snapshots are first class.** `subnetlint snapshot` writes a compact file (about 14 KB for a typical 256-neuron subnet, more where many weights are set).
+Since version 3 it also holds bonds and consensus settings, so `forecast` works offline on a snapshot.
 Snapshots make tests deterministic, let CI lint a recorded state, and enable two-snapshot analyses such as lagged weight
 copying (`--previous`).
 
@@ -49,21 +50,35 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 | emission | `Emission` (alpha rao) |
 | validator permit, activity | `ValidatorPermit`, `Active`, `LastUpdate` |
 | registration block | `BlockAtRegistration(netuid, uid)` |
-| stake | `TotalHotkeyAlpha(hotkey, netuid)` (alpha), `TotalHotkeyAlpha(hotkey, 0)` (root TAO, validators only), `TaoWeight` |
-| weights | `Weights(netuid, uid)` as `Vec<(u16, u16)>`, normalised |
+| stake | `TotalHotkeyAlpha(hotkey, netuid)` (alpha), `TotalHotkeyAlpha(hotkey, 0)` (root TAO, validators only), `TaoWeight`, `ParentKeys`, `ChildKeys`, `ChildkeyThresholdSuspended`, `StakeThreshold` |
+| owner's hotkeys | `SubnetOwner`, `SubnetOwnerHotkey`, `OwnedHotkeys` |
+| weights, bonds | `Weights(netuid, uid)` as `Vec<(u16, u16)>`, normalised; `Bonds(netuid, uid)`, raw |
 | endpoints | `Axons(netuid, hotkey)` |
-| hyperparameters | `Tempo`, `ImmunityPeriod`, `ActivityCutoff`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn` |
+| hyperparameters | `Tempo`, `LastEpochBlock`, `ImmunityPeriod`, `ActivityCutoffFactorMilli`, `MinAllowedWeights`, `MaxWeightsLimit`, `WeightsSetRateLimit`, `CommitRevealWeightsEnabled`, `MaxAllowedUids`, `Burn` |
+| consensus settings | `SubnetEpochConsensus`, `Kappa`, `Yuma3On`, `BondsPenalty`, `BondsMovingAverage`, `LiquidAlphaOn`, `LiquidAlphaConsensusMode`, `AlphaValues`, `AlphaSigmoidSteepness`, `MechanismCountCurrent` |
 
 Subnet ids come from the keys of `NetworksAdded`. Weights of every permitted validator are fetched in one pass;
 nothing else on a subnet is touched.
 
-## Offline simulator
+## Epoch model
 
-`sim/yuma.py` is a compact consensus model: validator stake is normalised, a stake-weighted quantile (kappa, default 0.5)
-per miner defines the consensus weight, validator weights are clipped to it, incentive is the stake-weighted sum of
-clipped weights, bonds follow an exponential moving average, and dividends are bond-weighted incentive.
-`subnetlint replay snapshot.json.gz` runs the model over a real subnet's own weights and stake and compares the result
-with the chain's incentive, so you can see how far it can be trusted for that subnet.
+`sim/epoch.py` computes one epoch the way `epoch_mechanism` in the public
+[subtensor](https://github.com/RaoFoundation/subtensor) runtime does, in floating point:
+
+1. Mask validators past the activity cutoff, without a permit, or below the stake threshold.
+2. Mask self-weights (except the owner's) and weights set before the target uid registered; normalise rows.
+3. Per uid, take the stake-weighted median at `kappa` and clip weights to it. Row sums are validator trust, and the
+   stake-weighted column sums are incentive.
+4. Update bonds, classic or Yuma3, with a fixed or liquid moving average and the bonds penalty. Dividends follow from
+   bonds and incentive.
+5. Under Null consensus skip all of that: incentive is the top validator's row, dividends are stake.
+
+Not modelled: mechanisms above 0, and the mask for miners that registered after a weight commit that is still hidden.
+
+`subnetlint replay --netuid N` is the check: it reads the state one block before the subnet's last epoch, recomputes the
+epoch, and compares every uid with what the chain stored. `tests/test_epoch.py` does the same offline on recorded epochs.
+`forecast.py` runs the model on the current state, with and without a change. `sim/yuma.py` exposes the arithmetic on
+plain arrays for unit tests.
 
 `sim/gen.py` creates synthetic subnets from named scenarios (`healthy`, `whale`, `copier`, `clones`, `stale`,
 `dead_miners`, `sybil`, `uniform`, `no_commit_reveal`) and multi-epoch series with drifting miner quality. Scenarios

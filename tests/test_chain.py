@@ -58,3 +58,84 @@ def test_unset_parameters_use_the_runtime_default():
     assert dec_param("CommitRevealWeightsEnabled", b"\x00", 1) == 0   # set to off
     assert dec_param("WeightsSetRateLimit", None, 8) == 100
     assert dec_param("MaxWeightsLimit", None, 2) == 65535
+
+
+def fetched(m, change=None):
+    pubs = [bytes([i + 1]) * 32 for i in range(m.n)]
+    st = build_storage(m, pubs)
+    if change:
+        change(st, pubs)
+    return C.fetch_metagraph(m.netuid, client=FakeClient(st, block=m.block))
+
+
+def family(*rows):
+    from fake_chain import compact
+    return compact(len(rows)) + b"".join(int(s * (2 ** 64 - 1)).to_bytes(8, "little") + k for s, k in rows)
+
+
+def test_child_key_delegation_moves_stake_the_way_the_runtime_does():
+    m = synthetic(n=40, validators=6, seed=3)
+    outside = b"\xee" * 32
+    nu = C.u16(m.netuid)
+
+    def change(st, pubs):
+        key = lambda item, k: C.prefix(item) + C.blake2_128_concat(k) + nu  # noqa: E731
+        st[key("ChildKeys", pubs[0])] = family((0.75, pubs[1]))
+        st[key("ParentKeys", pubs[1])] = family((0.75, pubs[0]), (0.5, outside))
+        st[key("TotalHotkeyAlpha", outside)] = (1000 * 10 ** 9).to_bytes(8, "little")
+        st[C.prefix("TotalHotkeyAlpha") + C.blake2_128_concat(outside) + C.u16(0)] = (400 * 10 ** 9).to_bytes(8, "little")
+
+    plain, got = fetched(m), fetched(m, change)
+    assert np.isclose(got.stake[0], 0.25 * plain.stake[0], rtol=1e-6)
+    assert np.isclose(got.stake[1], plain.stake[1] + 0.75 * plain.stake[0] + 0.5 * (1000 + 0.18 * 400), rtol=1e-6)
+    assert np.isclose(got.alpha_stake[0], plain.alpha_stake[0])          # own holdings are reported unchanged
+    assert np.allclose(got.stake[2:], plain.stake[2:])
+
+    def suspended(st, pubs):
+        change(st, pubs)
+        st[C.prefix("ChildkeyThresholdSuspended") + C.blake2_128_concat(pubs[0])] = b""
+
+    got = fetched(m, suspended)                  # stored, but without effect
+    assert np.isclose(got.stake[0], plain.stake[0], rtol=1e-6)
+    assert np.isclose(got.stake[1], plain.stake[1] + 0.5 * (1000 + 0.18 * 400), rtol=1e-6)
+
+
+def test_owner_uids_come_from_the_owner_coldkey_and_hotkey():
+    from fake_chain import compact
+    m = synthetic(n=40, validators=6, seed=3)
+
+    def change(st, pubs):
+        cold = b"\xcc" * 32
+        st[C.netuid_key("SubnetOwner", m.netuid)] = cold
+        st[C.netuid_key("SubnetOwnerHotkey", m.netuid)] = pubs[30]
+        st[C.prefix("OwnedHotkeys") + C.blake2_128_concat(cold)] = compact(2) + pubs[12] + b"\xdd" * 32
+
+    got = fetched(m, change)
+    assert got.owner_uid == 30 and got.owner_uids == [12, 30]
+    assert 30 not in got.miners() and 12 not in got.miners()
+
+
+def test_consensus_settings_and_their_hashers():
+    m = synthetic(n=40, validators=6, seed=3)
+
+    def change(st, pubs):
+        st[C.prefix("Yuma3On") + C.blake2_128_concat(C.u16(m.netuid))] = b"\x01"
+        st[C.netuid_key("MechanismCountCurrent", m.netuid)] = b"\x02"
+        st[C.netuid_key("SubnetEpochConsensus", m.netuid)] = b"\x01"
+        st[C.netuid_key("Tempo", m.netuid)] = C.u16(720)
+        st[C.netuid_key("ActivityCutoffFactorMilli", m.netuid)] = (2000).to_bytes(4, "little")
+
+    p, q = fetched(m).params, fetched(m, change).params
+    assert (p.consensus_mode, p.kappa, p.yuma3, p.bonds_penalty, p.bonds_moving_avg) == ("yuma", 32767, False, 65535, 900000)
+    assert (p.alpha_low, p.alpha_high, p.alpha_steepness, p.liquid_alpha_mode, p.mechanisms) == (45875, 58982, 1000, "auto", 1)
+    assert (q.consensus_mode, q.yuma3, q.mechanisms, q.activity_cutoff) == ("null", True, 2, 1440)
+
+
+def test_version_3_snapshot_roundtrip(tmp_path):
+    from subnetlint.model import load_snapshot, save_snapshot
+    m = synthetic(seed=1)
+    m.owner_uid, m.owner_uids = 9, [9, 11]
+    save_snapshot(m, str(tmp_path / "s.json.gz"))
+    g = load_snapshot(str(tmp_path / "s.json.gz"))
+    assert (g.bonds == m.bonds).all() and g.params == m.params
+    assert (g.owner_uid, g.owner_uids, g.last_epoch) == (9, [9, 11], m.last_epoch)

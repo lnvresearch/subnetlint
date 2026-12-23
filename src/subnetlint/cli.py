@@ -10,10 +10,11 @@ from typing import List, Optional
 from . import __version__, ans104, archive
 from .chain import Client, RpcError, fetch_metagraph
 from .findings import RULES, SEVERITIES
-from .lint import lint
+from .forecast import find_uid, forecast, load_weights, parse_setting, render_forecast
+from .lint import lint, load_baseline
 from .model import load_snapshot, save_snapshot
 from .report import render_html, render_text
-from .sim import SCENARIOS, replay, synthetic, synthetic_series
+from .sim import SCENARIOS, CannotSimulate, replay, replay_live, synthetic, synthetic_series
 
 
 def _emit(text: str, out: Optional[str]) -> None:
@@ -42,11 +43,16 @@ def _load(args):
 
 
 def cmd_scan(args) -> int:
+    base = load_baseline(args.baseline) if args.baseline else None
+    ignore = [c.strip().upper() for c in args.ignore.split(",") if c.strip()]
+    unknown = [c for c in ignore if c not in RULES]
+    if unknown:
+        raise ValueError("--ignore: unknown rule %s" % ", ".join(unknown))
     m = _load(args)
     prev = load_snapshot(args.previous) if args.previous else None
     if args.save:
         save_snapshot(m, args.save)
-    rep = lint(m, prev)
+    rep = lint(m, prev, baseline=base, ignore=ignore)
     color = sys.stdout.isatty() and not args.out or args.color
     _emit(_render(rep, args.format, color, args.verbose, args.width), args.out)
     if args.fail_on and rep.has_at_least(args.fail_on):
@@ -104,7 +110,35 @@ def cmd_sim(args) -> int:
     return 0
 
 
+def cmd_forecast(args) -> int:
+    settings = [parse_setting(s) for s in args.set or []]
+    weights = load_weights(args.weights) if args.weights else None
+    if args.min_vtrust is not None and args.uid is None:
+        raise ValueError("--min-vtrust needs --uid")
+    m = _load(args)
+    uid = find_uid(m, args.uid) if args.uid is not None else None
+    fc = forecast(m, settings, uid, weights, args.epochs)
+    _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
+    if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
+        print("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust), file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_replay(args) -> int:
+    if (args.snapshot is None) == (args.netuid is None):
+        raise ValueError("give a snapshot file or --netuid N")
+    if args.netuid is not None:
+        r = replay_live(args.netuid, args.network)
+        print("epoch of subnet %d at block %d, recomputed from block %d (%s%s, %d uids)" % (
+            r["netuid"], r["epoch_block"], r["epoch_block"] - 1, "Yuma3" if r["yuma3"] else r["consensus_mode"].capitalize(),
+            " + liquid alpha" if r["liquid_alpha"] else "", r["uids"]))
+        for k in [k for k in ("incentive", "consensus", "validator_trust", "dividends") if k in r]:
+            print("  %-16s largest difference %d/65535, uids off by more than 1/65535: %d" % (
+                k, r[k]["max_diff"], r[k]["uids_off_by_more_than_1"]))
+        if (r["mechanisms"] or 1) > 1:
+            print("  the subnet has %d mechanisms: only the incentive of the first can be compared" % r["mechanisms"])
+        return 0
     m = load_snapshot(args.snapshot)
     r = replay(m)
     print("offline Yuma replay of subnet %d at block %d" % (m.netuid, m.block))
@@ -141,6 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-o", "--out", help="write report to this file")
     s.add_argument("--save", help="also save the fetched snapshot (.json or .json.gz)")
     s.add_argument("--fail-on", choices=SEVERITIES, help="exit with status 2 if a finding of this severity or worse exists")
+    s.add_argument("--baseline", help="JSON report of an earlier scan: --fail-on then only counts new or worse findings")
+    s.add_argument("--ignore", default="", metavar="CODES", help="comma separated rule codes to leave out")
     s.add_argument("--color", action="store_true", help="force ANSI colors")
     s.add_argument("--width", type=int, default=0, help="wrap text output at this many columns (default: terminal width)")
     s.add_argument("-v", "--verbose", action="store_true", help="show remediation hints in text output")
@@ -171,8 +207,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save")
     s.set_defaults(fn=cmd_sim)
 
-    s = sub.add_parser("replay", help="compare the offline Yuma simulator with a recorded real subnet")
-    s.add_argument("snapshot")
+    s = sub.add_parser("forecast", parents=[net], help="compute the next epoch, optionally with other weights or settings",
+                       description="Compute what the next epoch pays from the subnet's current state. With --weights or --set, "
+                                   "compute it again with that change and show the difference. Nothing is sent to the chain.")
+    s.add_argument("--netuid", type=int)
+    s.add_argument("--snapshot", help="use a recorded snapshot (0.3.0 or later) instead of the chain")
+    s.add_argument("--uid", help="validator uid or hotkey the weights belong to")
+    s.add_argument("--weights", metavar="FILE", help='JSON: {"uids": [...], "weights": [...]} or {"uid": weight, ...}')
+    s.add_argument("--set", action="append", metavar="NAME=VALUE", help="repeatable, for example --set yuma3=on --set kappa=0.6")
+    s.add_argument("--epochs", type=int, default=1, help="look this many epochs ahead, with weights unchanged (default 1)")
+    s.add_argument("--min-vtrust", type=float, help="exit with status 2 if --uid ends below this validator trust")
+    s.add_argument("--format", choices=["text", "json"], default="text")
+    s.add_argument("-o", "--out")
+    s.set_defaults(fn=cmd_forecast)
+
+    s = sub.add_parser("replay", parents=[net], help="check the epoch model against a real epoch")
+    s.add_argument("snapshot", nargs="?", help="recorded snapshot (offline, approximate)")
+    s.add_argument("--netuid", type=int, help="recompute this subnet's last epoch and compare every uid with the chain")
     s.set_defaults(fn=cmd_replay)
 
     archive.add_parser(sub)
@@ -190,11 +241,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     except RpcError as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 3
+    except BrokenPipeError:
+        return 0
+    except (CannotSimulate, ValueError, OSError) as ex:
+        print("error: %s" % ex, file=sys.stderr)
+        return 1
     except archive.ArchiveError as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 1
     except ans104.MissingCrypto as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 1
-    except BrokenPipeError:
-        return 0

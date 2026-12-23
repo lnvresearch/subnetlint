@@ -1,19 +1,18 @@
-"""A compact, offline re-implementation of Yuma-style consensus.
+"""Consensus on plain arrays, for unit-testing an incentive mechanism, and replay of a recorded subnet.
 
-It follows the public description: a stake-weighted quantile (kappa) per miner
-clips validator weights, incentive is the stake-weighted sum of clipped
-weights, bonds accumulate with an EMA and drive dividends. It is an
-*approximation* meant for unit-testing incentive mechanisms; ``replay`` measures
-how close it is to a live subnet.
+``yuma`` is the arithmetic of ``sim.epoch`` without a chain around it: no activity, permit-age or registration masks.
+Use ``sim.epoch.run_epoch`` when you have a snapshot.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import numpy as np
 
 from ..metrics.stats import share
+from ..model import Params
+from .epoch import U16, CannotSimulate, consensus_step, run_epoch
 
 
 @dataclass
@@ -23,47 +22,31 @@ class YumaResult:
     dividends: np.ndarray
     validator_trust: np.ndarray
     emission: np.ndarray
-    bonds: np.ndarray
+    bonds: np.ndarray            # pass back in as ``bonds`` for the next epoch
 
 
 def yuma(weights: np.ndarray, stake: np.ndarray, permit: np.ndarray, kappa: float = 0.5,
          bonds: Optional[np.ndarray] = None, bond_alpha: float = 0.1,
-         incentive_share: float = 0.5) -> YumaResult:
+         incentive_share: float = 0.5, yuma3: bool = False) -> YumaResult:
     n = weights.shape[0]
-    v = np.flatnonzero(permit)
-    out = lambda: np.zeros(n)  # noqa: E731
-    if len(v) == 0 or stake[v].sum() <= 0:
-        return YumaResult(out(), out(), out(), out(), out(), np.zeros((n, n)))
-    S = share(stake[v])
-    W = weights[v]
-    order = np.argsort(-W, axis=0)
-    sw = np.take_along_axis(W, order, axis=0)
-    cum = np.cumsum(S[order], axis=0)
-    pos = (cum >= kappa - 1e-12).argmax(axis=0)
-    C = sw[pos, np.arange(n)]
-    Wc = np.minimum(W, C[None, :])
-    R = S @ Wc
-    inc = share(R)
-    vtrust = np.zeros(n)
-    vtrust[v] = Wc.sum(1)
-    B = S[:, None] * Wc
-    cs = B.sum(0)
-    cs[cs == 0] = 1.0
-    B = B / cs
-    if bonds is not None:
-        B = bond_alpha * B + (1 - bond_alpha) * bonds[v]
-    D = share((B * inc[None, :]).sum(1))
-    div = np.zeros(n)
-    div[v] = D
-    full_bonds = np.zeros((n, n))
-    full_bonds[v] = B
-    emis = incentive_share * inc + (1 - incentive_share) * div
-    return YumaResult(C, inc, div, vtrust, emis, full_bonds)
+    p = Params(kappa=kappa * U16, bonds_penalty=65535, bonds_moving_avg=(1 - bond_alpha) * 1e6, yuma3=yuma3,  # type: ignore[arg-type]
+               liquid_alpha=False)
+    s = share(np.where(permit, stake, 0.0))
+    r = consensus_step(np.where(permit[:, None], weights, 0.0), s,
+                       np.zeros((n, n)) if bonds is None else bonds * U16, p)
+    emis = incentive_share * r.incentive + (1 - incentive_share) * r.dividends
+    return YumaResult(r.consensus, r.incentive, r.dividends, r.validator_trust, emis, r.bonds / U16)
 
 
 def replay(m, kappa: float = 0.5) -> Dict[str, float]:
-    """Run the simulator on a real snapshot and compare it with the chain's own numbers."""
-    res = yuma(m.weights, m.stake, m.validator_permit, kappa)
+    """Run the simulator on a recorded subnet and compare it with the chain's own numbers.
+
+    A single snapshot holds the state after an epoch, so dividends are only indicative. ``replay_live`` is exact.
+    """
+    try:
+        res: Any = run_epoch(m, block=m.last_epoch)
+    except CannotSimulate:
+        res = yuma(m.weights, m.stake, m.validator_permit, kappa)
 
     def corr(a, b) -> float:
         if a.std() == 0 or b.std() == 0:
@@ -79,3 +62,35 @@ def replay(m, kappa: float = 0.5) -> Dict[str, float]:
         "dividends_pearson": corr(res.dividends, m.dividends),
         "top5_overlap": len(top_c & top_s) / 5.0,
     }
+
+
+def replay_live(netuid: int, network: str = "finney", client=None) -> Dict[str, Any]:
+    """Recompute the subnet's last epoch from the state one block earlier and compare every uid with what the chain stored.
+
+    Differences are in units of 1/65535, the precision the chain stores. Commit-reveal weights are revealed in the epoch
+    block itself, so weights are taken from there. On a subnet with several mechanisms the chain stores incentive per
+    mechanism but blends the other three over all of them, so only the incentive of the first can be compared.
+    """
+    from ..chain import Client, RpcError, dec_int, fetch_metagraph, netuid_key
+
+    c = client or Client(network)
+    at, _ = c.head()
+    last = dec_int(c.one(netuid_key("LastEpochBlock", netuid), at), 8)
+    hashes = [c.call("chain_getBlockHash", [b]) for b in (last - 1, last)]
+    try:
+        before, after = (fetch_metagraph(netuid, client=c, at=h) for h in hashes)
+    except RpcError:
+        if c.network != "finney":
+            raise
+        archive = Client("archive")            # ordinary nodes discard state after a while
+        before, after = (fetch_metagraph(netuid, client=archive, at=h) for h in hashes)
+    before.weights, before.last_update = after.weights, after.last_update
+    res = run_epoch(before, last)
+    out: Dict[str, Any] = {"netuid": netuid, "epoch_block": last, "consensus_mode": before.params.consensus_mode,
+                           "yuma3": before.params.yuma3, "liquid_alpha": before.params.liquid_alpha, "uids": before.n,
+                           "mechanisms": before.params.mechanisms}
+    several = (before.params.mechanisms or 1) > 1
+    for name in ("incentive",) if several else ("incentive", "consensus", "validator_trust", "dividends"):
+        diff = np.abs(np.floor(getattr(res, name) * U16 + 1e-6) - np.round(getattr(after, name) * U16))
+        out[name] = {"max_diff": int(diff.max()), "uids_off_by_more_than_1": int((diff > 1).sum())}
+    return out

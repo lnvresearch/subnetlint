@@ -29,7 +29,10 @@ def _hk(seed: int, i: int) -> str:
 
 def _build(n, nv, seed, scen, block, quality, rng, prev_rows=None, victim=None, copier=None):
     p = Params(tempo=360, immunity_period=5000, activity_cutoff=5000, weights_rate_limit=100,
-               commit_reveal="no_commit_reveal" not in scen, max_allowed_uids=n, min_allowed_weights=1)
+               commit_reveal="no_commit_reveal" not in scen, max_allowed_uids=n, min_allowed_weights=1,
+               consensus_mode="yuma", kappa=32767, yuma3=False, bonds_penalty=65535, bonds_moving_avg=900000,
+               liquid_alpha=False, liquid_alpha_mode="auto", alpha_low=45875, alpha_high=58982, alpha_steepness=1000,
+               stake_threshold=0.0, mechanisms=1)
     permit = np.zeros(n, dtype=bool)
     permit[:nv] = True
     stake = np.zeros(n)
@@ -104,5 +107,6 @@ def synthetic_series(n: int = 64, validators: int = 8, seed: int = 0,
             validator_trust=r.validator_trust, consensus=r.consensus, validator_permit=permit,
             active=np.ones(n, dtype=bool), last_update=last.astype(np.int64),
             registered_at=reg.astype(np.int64), weights=W, axons=axons, params=p,
+            bonds=np.floor(r.bonds * 65535 + 1e-6), owner_uids=[], last_epoch=blk,
             network="synthetic", source="synthetic"))
     return out
