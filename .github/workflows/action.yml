@@ -1,0 +1,29 @@
+# Runs the GitHub Action of this repository the way another repository would. Reads the live chain.
+name: action
+on:
+  workflow_dispatch:
+  push:
+    paths: [action.yml, .github/workflows/action.yml]
+permissions:
+  contents: read
+jobs:
+  use-it:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, netuid: "1"}
+          - {os: macos-latest, netuid: "64"}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./
+        id: scan
+        continue-on-error: true       # both have high findings, so the step is expected to fail
+        with: {netuid: "${{ matrix.netuid }}"}
+      - name: It failed because of the findings, and wrote its reports
+        run: |
+          test "${{ steps.scan.outcome }}" = failure
+          grep -q '"code": "SL101"' subnetlint-report.json
+          test -s subnetlint-report.html
+          ! command -v subnetlint

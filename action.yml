@@ -1,5 +1,9 @@
 name: subnetlint
 description: Lint a Bittensor subnet's public metagraph (read-only) and fail the job on serious findings.
+author: LNV Research
+branding:
+  icon: activity
+  color: green
 inputs:
   netuid:
     description: Subnet id to scan
@@ -17,17 +21,32 @@ inputs:
     description: Comma separated rule codes to leave out, for example SL101,SL401
     default: ""
   python-version:
-    description: Python version
-    default: "3.11"
+    description: Python version subnetlint runs on. The Python of your other steps is not touched.
+    default: "3.12"
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - name: Check inputs
+      shell: bash
+      env:
+        NETUID: ${{ inputs.netuid }}
+      run: |
+        if ! [[ "$NETUID" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=subnetlint::Set the input netuid to the number of your subnet, for example netuid: \"64\""
+          exit 1
+        fi
+    - uses: actions/setup-python@v6
+      id: python
       with:
         python-version: ${{ inputs.python-version }}
+        update-environment: false
     - name: Install subnetlint
       shell: bash
-      run: pip install "${{ github.action_path }}"
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        "$PYTHON" -m venv "$RUNNER_TEMP/subnetlint"
+        "$RUNNER_TEMP/subnetlint/bin/pip" install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
     - name: Scan
       shell: bash
       env:
@@ -37,16 +56,21 @@ runs:
         BASELINE: ${{ inputs.baseline }}
         IGNORE: ${{ inputs.ignore }}
       run: |
+        lint="$RUNNER_TEMP/subnetlint/bin/subnetlint"
         opts=(--ignore "$IGNORE")
         if [ -n "$BASELINE" ]; then opts+=(--baseline "$BASELINE"); fi
-        subnetlint snapshot --netuid "$NETUID" --network "$NETWORK" -o subnetlint-snapshot.json.gz
-        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format html -o subnetlint-report.html
-        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format json -o subnetlint-report.json
-        subnetlint scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --fail-on "$FAIL_ON"
-    - uses: actions/upload-artifact@v4
+        "$lint" snapshot --netuid "$NETUID" --network "$NETWORK" -o subnetlint-snapshot.json.gz
+        "$lint" scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format html -o subnetlint-report.html
+        "$lint" scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --format json -o subnetlint-report.json
+        status=0
+        "$lint" scan --snapshot subnetlint-snapshot.json.gz "${opts[@]}" --fail-on "$FAIL_ON" | tee "$RUNNER_TEMP/subnetlint.txt" || status=$?
+        { echo '```'; cat "$RUNNER_TEMP/subnetlint.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        exit $status
+    - uses: actions/upload-artifact@v6
       if: always()
       with:
-        name: subnetlint-report
+        name: subnetlint-report-${{ inputs.netuid }}
+        overwrite: true
         path: |
           subnetlint-report.html
           subnetlint-report.json
