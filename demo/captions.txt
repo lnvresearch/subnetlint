@@ -1,11 +1,11 @@
    0.0  subnetlint: see what a change would do to a Bittensor subnet before you make it.
-   6.0  A real case: in December a validator on subnet 101 changed its weights. We forecast it from the state two epochs before.
-  16.3  Trust would fall from 0.97 to 0.10. The cause is named: 90% of the weight on a uid the others give nothing.
-  25.3  What happened: the chain recorded 0.099. Backtest repeats past weight updates and compares forecast and outcome.
-  37.4  We did that for 274 past updates, most of them from epochs chosen because a validator lost trust. Every row is in the repository.
-  49.4  The arithmetic is checked as well: replay recomputes a subnet's latest epoch and compares every uid with the chain.
-  61.1  Scan checks a subnet's health with 26 documented rules: severity, the uids involved, why it matters and what to do.
-  72.9  On this subnet 238 miners hold incentive, and it pays nothing: the owner set the miners' part of the emission to zero.
-  84.6  Survey puts every subnet on one page: who decides, whether miners are paid, what is wrong.
-  93.6  The same checks run in pytest and as a GitHub Action. A baseline keeps CI green until something new breaks.
- 102.6  Open source, MIT. One dependency, Python 3.9 or newer. Built for the Bittensor Global Hackathon, Track 2.
+   6.0  A real case: on 5 December a validator on subnet 91 changed its weights. We forecast it from the state two epochs before.
+  16.5  Trust would fall from 1.00 to 0.50, dividends from 9.6% to 5.3%. The cause is named: all its weight on the owner's uid.
+  26.5  The chain recorded 0.500, and 5.29% of the dividends after 12 epochs. Backtest repeats past weight updates like this one.
+  38.5  We did that for 274 past updates, most of them from epochs chosen because a validator lost trust. Every row is in the repository.
+  50.5  The arithmetic is checked as well: replay recomputes a subnet's latest epoch and compares every uid with the chain.
+  62.2  Scan checks a subnet's health with 26 documented rules: severity, the uids involved, why it matters and what to do.
+  74.0  Three miners compete for incentive here, and it pays nothing: the owner set the miners' part of the emission to zero.
+  85.7  Survey puts every subnet on one page: who decides, whether miners are paid, what is wrong.
+  94.7  The same checks run in pytest and as a GitHub Action. A baseline keeps CI green until something new breaks.
+ 103.7  Open source, MIT. One dependency, Python 3.9 or newer. Built for the Bittensor Global Hackathon, Track 2.
