@@ -9,7 +9,7 @@ import numpy as np
 
 from .metrics.stats import share
 from .model import Metagraph
-from .sim.epoch import U16, EpochResult, next_epoch_block, run_epochs
+from .sim.epoch import U16, EpochResult, counted, next_epoch_block, run_epochs
 
 # Settings that change the arithmetic of an epoch, with the parser for each.
 _BOOL = {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}
@@ -135,6 +135,16 @@ class Forecast:
     notes: List[str]
     uid: Optional[int] = None
     epochs: int = 1
+    weights: Optional[np.ndarray] = None       # the uid's new weights as the epoch counts them, summing to 1
+    mechanism: int = 0                         # which mechanism they are for
+
+    def clipped(self) -> List[Tuple[int, float, float]]:
+        """Where the new weights lose trust: (uid, weight, consensus) for weights above consensus, largest loss first."""
+        if self.weights is None or self.new is None or self.metagraph.null_consensus:
+            return []
+        c = (self.new.mechanisms[self.mechanism] if self.new.mechanisms else self.new).consensus
+        lost = self.weights - c
+        return [(int(u), float(self.weights[u]), float(c[u])) for u in np.argsort(-lost, kind="stable") if lost[u] > 0.5 / U16]
 
     @property
     def result(self) -> EpochResult:
@@ -156,6 +166,7 @@ class Forecast:
         return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
                 "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
+                "clipped": [{"uid": u, "weight": round(w, 6), "consensus": round(c, 6)} for u, w, c in self.clipped()],
                 "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
                                 "votes": bool(r.active_stake[u] > 0), "validator_trust": pair("validator_trust", u),
                                 "dividends": pair("dividends", u), "alpha_per_day": pay(1, u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
@@ -174,7 +185,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     Bonds build up slowly, so a change needs several ``epochs`` to show its full effect on dividends. ``mechanism`` says
     which one the weights are for if the subnet has several.
     """
-    base, changes, notes, cur = run_epochs(m, epochs), [], [], m
+    base, changes, notes, cur, row, k = run_epochs(m, epochs), [], [], m, None, 0
     if weights is not None:
         if uid is None:
             raise ValueError("say whose weights these are: --uid UID or hotkey")
@@ -182,6 +193,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
         cur, notes = with_weights(m, uid, weights, k)
         changes.append("uid %d sets %d weights%s" % (uid, sum(w > 0 for w in weights.values()),
                                                      " in mechanism %d" % k if m.mechanisms else ""))
+        row = counted(cur.mechanism(k), uid)
     if settings:
         cur = replace(cur, params=replace(cur.params, **dict(settings)))
         changes += ["%s: %s -> %s" % (k, getattr(m.params, k), v) for k, v in settings]
@@ -193,7 +205,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     elif (m.params.mechanisms or 1) > 1:
         notes.append("the subnet has %d mechanisms and this snapshot has the data of the first only; record a new one" % m.params.mechanisms)
     return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,
-                    changes, notes, uid, epochs)
+                    changes, notes, uid, epochs, row, k)
 
 
 def render_forecast(fc: Forecast, limit: int = 12) -> str:
@@ -222,6 +234,13 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
             if a["now"] >= 1 or a["changed"] >= 1:
                 L.append("that is about {:,.0f} -> {:,.0f} alpha a day for the hotkey and those who delegate to it".format(a["now"], a["changed"]))
         L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
+        cut = fc.clipped()
+        if mine and cut and mine["validator_trust"]["changed"] < 0.95:
+            L += ["", "WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)"] + ["  " + x for x in _t(cut[:5], [
+                ("uid", lambda r: str(r[0])), ("hotkey", lambda r: m.hotkeys[r[0]][:10] + ".."), ("yours%", lambda r: "%.2f" % (100 * r[1])),
+                ("consensus%", lambda r: "%.2f" % (100 * r[2])), ("trust lost", lambda r: "%.3f" % (r[1] - r[2]))])]
+            if len(cut) > 5:
+                L.append("  and %d more uids, together %.3f" % (len(cut) - 5, sum(w - c for _, w, c in cut[5:])))
     vals = d["validators"]
     show = vals[:limit] + [v for v in vals[limit:] if v["uid"] == fc.uid]
     mark = lambda r: "%d%s" % (r["uid"], " *" if r["uid"] == fc.uid else "")  # noqa: E731

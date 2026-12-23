@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from subnetlint.cli import main
-from subnetlint.forecast import find_uid, forecast, load_weights, parse_setting, with_weights
+from subnetlint.forecast import find_uid, forecast, load_weights, parse_setting, render_forecast, with_weights
 from subnetlint.model import save_snapshot
 from subnetlint.sim import synthetic
 
@@ -108,3 +108,18 @@ def test_fixture_is_registered(pytester):
             assert run_forecast(m, uid=0, weights={20: 1.0}).new.validator_trust[0] < 0.2
     """)
     pytester.runpytest().assert_outcomes(passed=1)
+
+
+def test_it_says_which_weights_cost_the_trust():
+    m = synthetic(seed=2)
+    uid, a, b = int(m.validators()[0]), int(m.miners()[-1]), int(m.miners()[0])
+    fc = forecast(m, uid=uid, weights={a: 3.0, b: 1.0, uid: 5.0})          # a weight on oneself is not counted
+    cut = fc.clipped()
+    assert cut[0][0] == a and cut[0][1] == pytest.approx(0.75, abs=1e-4)
+    assert sum(w - c for _, w, c in cut) == pytest.approx(1 - fc.new.validator_trust[uid], abs=1e-4)
+    text = render_forecast(fc)
+    assert "WEIGHTS ABOVE CONSENSUS" in text and fc.to_dict()["clipped"][0]["uid"] == a
+    assert forecast(m).clipped() == [] and "WEIGHTS ABOVE" not in render_forecast(forecast(m))
+    m.weights[m.validators()] = m.weights[uid]                             # everybody agrees: nothing to explain
+    same = {int(j): float(m.weights[uid, j]) for j in np.flatnonzero(m.weights[uid])}
+    assert "WEIGHTS ABOVE" not in render_forecast(forecast(m, uid=uid, weights=same))

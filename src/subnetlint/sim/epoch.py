@@ -110,6 +110,23 @@ def blend(parts: Sequence[EpochResult], split: Sequence[float]) -> EpochResult:
         active_stake=np.sum([s * r.active_stake for r, s in zip(parts, split)], axis=0), mechanisms=list(parts))
 
 
+def usable_weights(m: Metagraph) -> np.ndarray:
+    """The weights an epoch looks at: not on oneself (the owner may), not on uids that registered after the vote."""
+    W = m.weights.copy()
+    own = W[m.owner_uid, m.owner_uid] if m.owner_uid is not None else 0.0
+    np.fill_diagonal(W, 0.0)
+    if m.owner_uid is not None:
+        W[m.owner_uid, m.owner_uid] = own
+    W[m.last_update[:, None] <= m.registered_at[None, :]] = 0.0
+    return W
+
+
+def counted(m: Metagraph, uid: int) -> np.ndarray:
+    """One validator's weights as an epoch counts them, summing to 1."""
+    row = usable_weights(m)[uid]
+    return row / row.sum() if row.sum() > 0 else row
+
+
 def regular_voters(m: Metagraph) -> np.ndarray:
     """Uids that voted within one epoch (or one rate limit, if that is longer) before the last epoch, or since."""
     if not m.last_epoch:
@@ -135,12 +152,7 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
     block = next_epoch_block(m) if block is None else block
     n, permit = m.n, m.validator_permit.copy()
     owner = m.owner_uid
-    W = m.weights.copy()
-    keep_self = W[owner, owner] if owner is not None else 0.0
-    np.fill_diagonal(W, 0.0)
-    if owner is not None:
-        W[owner, owner] = keep_self
-    W[m.last_update[:, None] <= m.registered_at[None, :]] = 0.0   # weights set before the target registered
+    W = usable_weights(m)
 
     if p.consensus_mode == "null":
         row = W[int(np.argmax(m.stake))]
