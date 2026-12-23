@@ -8,30 +8,33 @@ no TAO.
 | validator | If I deploy this scoring code, do I keep my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights new.json --current current.json` |
 | subnet | What would Yuma3 or another kappa change for my validators? | `subnetlint forecast --netuid 64 --set yuma3=on --epochs 50` |
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
-| miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 22` |
+| miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 60` |
 
-**Two real cases.** On subnets 22, 60 and 66, 243 miners had incentive on 23 December 2026, and the chain paid them
-nothing for it: the owner had set the miners' share of the emission to zero. Incentive tables do not show that; `scan` says it in
-one line (rule SL106), and the miners' balances around an epoch [confirm it](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#highlights).
-
-In December 2026 a validator on subnet 101 changed its weights, and at block 9752046 its trust fell from
-0.95 to 0.099. This is the forecast from the state two epochs earlier. `new.json` is what it set. What its old code would have
-set is not on record, so `current.json` is what another validator, one in consensus, set for the same epoch. The files are in this
-repository, so you can run it yourself, offline:
+**A real case.** On 5 December 2026 a validator on subnet 91 put all its weight on the subnet owner's uid, which is a vote to burn.
+The others kept giving that uid half. For 12 epochs, 14 hours, its trust was 0.50 instead of 1.00, and its dividends fell from 9.5% to
+5.3% of the subnet's. This is the forecast from the state two epochs before. `new.json` is what the validator set. What its old code
+would have set is not on record, so `current.json` is what another validator set for the same epoch. The files are in this
+repository, so you can run it offline:
 
 ```
-$ subnetlint forecast --snapshot tests/fixtures/backtest-sn101-before.json.gz --uid 60 \
+$ subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
       --weights examples/real-event/new.json --current examples/real-event/current.json
-subnet 101 Tag101 (finney)  block 9751326  next epoch around block 9751686 (in 360 blocks)
-change: uid 60 sets 246 weights instead of what its current code would set now
+subnet 91 cascade (finney)  block 9651616  12 epochs ahead, around block 9655936 (in 4320 blocks)
+change: uid 139 puts weight on 1 uid instead of what its current code would set now
 ...
-effect on uid 60: trust 0.971 -> 0.100, dividends 8.07% -> 7.24% (-10%)
+effect on uid 139: trust 1.000 -> 0.500, dividends 9.61% -> 5.30% (-45%)
 ...
 WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
   uid  hotkey        yours%  consensus%  trust lost
-  0    5H6Dezn7fr..  90.02   0.00        0.900
+  0    5FcCsoB2R5..  100.00  50.00       0.500       the owner's uid: a vote to burn
 ...
 ```
+
+After 12 epochs with these weights the chain had recorded a trust of 0.500 and 5.29% of the dividends.
+
+**And one for miners.** On 23 December 2026 miners on subnets 60 and 66 competed for incentive that pays nothing: the owners had set
+the miners' part of the emission to zero on 18 and 15 December. On subnet 22 it had happened the day before, and 238 miners still
+held incentive. Tables of incentive do not show it. `scan` says it in one line (rule SL106), and the chain's payout events [confirm it](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#highlights).
 
 **How far to trust it.** Two separate questions, both checked against the chain:
 
@@ -39,10 +42,13 @@ WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
   with what the chain stored. On 2026-12-23 we did that for all 142 subnets: incentive, consensus, trust and dividends were
   never off by more than 1/65535, the smallest step the chain can store, on any uid.
 * *Do forecasts come true?* `subnetlint backtest --netuid N` repeats past weight updates from the state before them. We did 274,
-  most of them from epochs chosen because a validator lost trust. 24 of 34 falls were visible beforehand, with 14 false alarms.
-  Trust came out within 0.05 of the forecast on 88%; guessing "nothing changes" gets 81% there and sees no fall, and on epochs
-  picked at random both get 96%. So it earns its keep when you change something. It needs to know what your present code would
-  set (`--current`): in the test, the real weights of another validator in consensus played that part. Without it, only 43%.
+  most of them from epochs chosen because a validator lost trust. The forecast needs to know what your present code would set
+  (`--current`); in the test, another validator's real weights for the same epoch played that part. Given that, trust came out within
+  0.05 of the forecast on 88%, and 24 of 34 falls were foreseen, with 14 false alarms. Guessing "nothing changes" gets 81% and no
+  fall. Without `--current` it is 43%, with 101 false alarms.
+* *What does that not show?* On epochs picked at random the forecast and "nothing changes" both get 96%: it earns its keep when you
+  change something. 16 of the 24 falls are on two subnets, and most falls were over within five epochs. Just comparing your weights
+  with one good validator's finds the same 24. The forecast adds what the change costs, which uids cost it, and what a setting does.
 
 Method, every row, and what this does not show: [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md).
 
@@ -169,6 +175,15 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](https://gitl
   code.** The weights on chain are an epoch or more old, and when miners' scores move, every validator moves. Compared with the
   old weights, even a perfect update looks like a loss of trust. With `--current` the other validators are assumed to move the
   way your present code did, less what they have moved already, and what remains is the effect of your change.
+* Where the two files come from: run your new code and your present code once each, and write a file where they set weights. With
+  the Bittensor SDK's `bt.set_weights(netuid, weights, ...)`, where `weights` is `{uid: weight}`:
+
+  ```python
+  if "DRY_RUN" in os.environ:                 # DRY_RUN=new.json python validator.py
+      json.dump({int(u): float(w) for u, w in weights.items()}, open(os.environ["DRY_RUN"], "w"))
+  else:
+      bt.set_weights(netuid, weights, wallet=wallet)
+  ```
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
   `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`.
@@ -220,12 +235,13 @@ in [docs/FINDINGS.md](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs
 * on 91 of the 131 Yuma subnets one validator holds more than half of the validator stake;
 * 11 subnets run Null consensus, where one validator decides alone; on subnet 57 its weights were 20 days old;
 * on 29 subnets no alpha at all reaches a miner: on 26 no miner has incentive, on 3 incentive pays nothing. On 53 subnets the
-  owner gives miners and validators different shares, and on 9 it burns or recycles 17% or more before anybody is paid;
+  owner gives miners and validators different shares, and on 9 it burns or recycles 17% or more of the emission before anybody is paid;
 * on 70 subnets a group of validators with a third or more of the stake publishes practically the same weights;
 * on 52 subnets the top miner holds a validator permit, so tools that go by the permit take it for a validator.
 
 [A separate program](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/tools/crosscheck.py) that shares no code with subnetlint
-came to the same numbers, and you can run it on any survey. Earlier versions did not: what they got wrong is listed in [Corrections](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
+recomputes the figures behind most of this, for all 142 subnets, and found no difference. You can run it on any survey. Earlier
+versions had errors: what they got wrong is listed in [Corrections](https://gitlab.com/lnvresearch/subnetlint/-/blob/main/docs/FINDINGS.md#corrections-to-earlier-versions-of-this-page).
 
 ## Archive snapshots permanently (Arweave)
 

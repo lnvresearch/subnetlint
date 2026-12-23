@@ -7,12 +7,17 @@ subnet's consensus is unhealthy. Read-only, no wallet, no TAO.
 
 Validators and subnet owners make changes blind. Deploy new scoring code, and you learn whether consensus clips it from the
 dividends you lose. Falls are not rare: in the month to 22 December 2026, 37 validators with at least 2% of their subnet's
-dividends saw their trust go from above 0.8 to below 0.6 within 12 hours, for whatever reason. A localnet does not answer the question,
-because it does not have your subnet's validators, stake, bonds and weights.
+dividends saw their trust go from above 0.8 to below 0.6 within 12 hours, for whatever reason. A localnet does not answer the
+question, because it does not have your subnet's validators, stake, bonds and weights.
 
-The second problem is that nobody watches. On subnets 22, 60 and 66, 243 miners hold incentive that pays nothing, because the owner
-set the miners' part of the emission to zero. Which validator really decides, whose weights are stale, what is burned: all of it
-is on chain, hard to see without decoding storage, and easy to get wrong. We got it wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-versions-of-this-page)).
+**What it costs.** On 5 December a validator on subnet 91 put all its weight on a uid that the others gave half. Its dividends fell
+from 9.5% to 5.3% of the subnet's within 12 epochs. From the state two epochs before, `forecast` says 5.30% for the twelfth epoch;
+the chain recorded 5.29%. The files are in the repository.
+
+The second problem is that nobody watches. On 23 December 2026 miners on three subnets held incentive that pays nothing, because
+the owner had set the miners' part of the emission to zero, one to eight days before. Which validator really decides, whose
+weights are stale, what is burned: all of it is on chain, hard to see without decoding storage, and easy to get wrong. We got it
+wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-versions-of-this-page)).
 
 ## Solution
 
@@ -30,14 +35,14 @@ is on chain, hard to see without decoding storage, and easy to get wrong. We got
 * **The arithmetic is the chain's.** On all 142 subnets, a recomputed epoch matches incentive, consensus, trust and dividends
   to 1/65535, the smallest step the chain can store, on every uid. Repeat it: `subnetlint replay --netuid N`.
 * **Forecasts are tested on history.** On 274 real weight updates from 24 subnets, most from epochs chosen because a validator lost
-  trust, 24 of 34 falls were visible beforehand, with 14 false alarms. Forecast trust was within 0.05 of what happened on 88%;
-  guessing that nothing changes gets 81% and finds none of the falls. On random epochs both get 96%. Another validator's real
-  weights stood in for "your present code". [Limits and every row](FINDINGS.md#do-forecasts-come-true). Repeat it:
-  `subnetlint backtest --netuid N`.
-* **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the
-  runtime's own calls, and agrees on all 142 subnets.
+  trust, 24 of 34 falls were foreseen, with 14 false alarms. Another validator's real weights stood in for "your present code".
+  Forecast trust was within 0.05 of what happened on 88%; guessing that nothing changes gets 81% and finds no fall. On random
+  epochs both get 96%, 16 of the 24 falls are on two subnets, and a plain comparison with that other validator's weights finds the
+  same number. [Limits and every row](FINDINGS.md#do-forecasts-come-true). Repeat it: `subnetlint backtest --netuid N`.
 * **It changed because of that test.** The first version compared new weights with what others had on chain, and cried wolf on
   most good updates. The test on past epochs showed it, and `--current` is the fix.
+* **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the
+  runtime's own calls, and agrees on all 142 subnets.
 
 ## Who uses it
 

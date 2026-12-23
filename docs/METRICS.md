@@ -46,6 +46,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 - **Trigger:** the miners' part of `SubnetEmissionWeights` is less than a tenth of the usual 41% (high) or less than half of it (medium); low if it is more, but 10% or more of the emission is burned or recycled before anybody is paid.
 - **Why it matters:** The owner decides how each block's new alpha is split between burning, recycling, the owner, validators and miners. Incentive only shares out the miners' part, so miners can compete for all of it and still be paid next to nothing.
 - **What to do:** Miners: compare the alpha a day with what registering and running a miner costs. Owners: if the split is on purpose, say so where miners look; if not, set it back.
+- **Where the rest goes:** an owner can also give up to 10% per subnet to service credits of other subnets (gamma). The message says so.
 - **Older snapshots:** the split is recorded since 0.4.0; without it the rule is silent.
 
 ## SL201  Stale validators
@@ -62,7 +63,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 ## SL203  Validator permit without weights
 
-- **Trigger:** permit + stake + no weights, or no vote since registration, and no incentive either (that would be a miner). medium if >=5% of stake.
+- **Trigger:** permit + stake + no weights, or no vote since registration, and no incentive either (that would be a miner). medium if >=5% of stake; high under Null consensus if it is the deciding validator.
 - **Why it matters:** A permitted validator with stake but no weights set contributes nothing to consensus.
 - **What to do:** Verify the validator team is running the validator and that weight-setting is not failing silently.
 

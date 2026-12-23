@@ -54,7 +54,7 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 |---|---|
 | neuron count, hotkeys | `SubnetworkN`, `Keys(netuid, uid)` |
 | incentive, dividends, consensus, validator trust | `Incentive`, `Dividends`, `Consensus`, `ValidatorTrust` (u16, divided by 65535) |
-| emission | `Emission` (alpha rao), `SubnetAlphaOutEmission` (alpha per block), `SubnetEmissionWeights` (parts for burning, recycling, owner, validators, miners) |
+| emission | `Emission` (alpha rao), `SubnetAlphaOutEmission` (alpha per block), `SubnetEmissionWeights` (parts for burning, recycling, owner, validators, miners; what is missing to 1 buys service credits of other subnets, gamma) |
 | validator permit, activity | `ValidatorPermit`, `Active`, `LastUpdate` |
 | registration block | `BlockAtRegistration(netuid, uid)` |
 | stake | `TotalHotkeyAlpha(hotkey, netuid)` (alpha), `TotalHotkeyAlpha(hotkey, 0)` (root TAO, validators only), `TaoWeight`, `ParentKeys`, `ChildKeys`, `ChildkeyThresholdSuspended`, `StakeThreshold` |
@@ -86,10 +86,11 @@ nothing else on a subnet is touched.
 
 A forecast adds two assumptions. Validators that voted within the last epoch vote again in time; those that already skipped an
 epoch keep ageing towards the activity cutoff. And the weights they vote are the ones they have now or, with `--current`, those
-weights moved the way your own code's weights moved. The step is the difference between `--current` and what you have on chain. For
-every other validator within the activity cutoff we measure how much of that step its row already shows (the projection of its
-distance from your old row onto the step, between 0 and 1), because it may have voted since, and add the rest. The row is then cut
-at zero and normalised. Disagreements between validators stay as they are.
+weights moved the way your own code's weights moved. The step is the difference between `--current` and what you have on chain.
+For every other validator that voted within the last three epochs we measure how much of that step its row already shows (the
+projection of its distance from your old row onto the step, between 0 and 1), because it may have voted since, and add the rest.
+The row is then cut at zero and normalised. Disagreements between validators stay as they are. A validator silent for longer
+keeps its weights, and the forecast names it if it is large.
 
 Not modelled: the mask for miners that registered after a weight commit that is still hidden.
 
