@@ -71,6 +71,10 @@ def dump_weights(m: Metagraph, uid: int, mechanism: Optional[int] = None) -> Dic
     return {"uids": uids.tolist(), "weights": [round(float(w), 6) for w in row[uids] / row.max()]}
 
 
+def _shown(name: str, value: Any) -> str:
+    return "%.4g" % (value / U16) if SETTINGS[name] == "share" and value is not None else str(value)
+
+
 def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[Metagraph, List[str]]:
     """The subnet with these settings. Refuses what the chain would refuse, and says which ones cannot have an effect."""
     p = replace(m.params, **dict(settings))
@@ -81,7 +85,7 @@ def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[M
         raise ValueError("alpha_low has to be at least 0.025 and not above alpha_high (now %.3f and %.3f)" % (p.alpha_low / U16, p.alpha_high / U16))
     idle = [n for n in names if (n in ("alpha_low", "alpha_high", "alpha_steepness") and not (p.liquid_alpha and p.yuma3))
             or (n == "liquid_alpha" and not p.yuma3) or (n not in ("consensus_mode",) and p.consensus_mode == "null")]
-    notes = []
+    notes = ["%s is what the subnet has already" % n for n in names if getattr(m.params, n) == names[n]]
     if idle:
         need = "Yuma consensus" if p.consensus_mode == "null" else "yuma3 to be on" if not p.yuma3 else "liquid_alpha to be on"
         notes.append("%s changes nothing here: it needs %s" % (" and ".join(idle), need))
@@ -224,6 +228,7 @@ class Forecast:
         return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
                 "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
+                "dividends_moved": round(float(np.abs(r.dividends - b.dividends).sum() / 2), 6),
                 "alpha_per_day": {"miners": round(daily[0], 1), "validators": round(daily[1], 1)},
                 "clipped": [{"uid": u, "weight": round(w, 6), "consensus": round(c, 6)} for u, w, c in self.clipped()],
                 "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
@@ -276,7 +281,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     if settings:
         cur = replace(cur, params=then.params)
         notes += idle
-        changes += ["%s: %s -> %s" % (k, getattr(m.params, k), v) for k, v in settings]
+        changes += ["%s: %s -> %s" % (k, _shown(k, getattr(m.params, k)), _shown(k, v)) for k, v in settings]
     if m.params.commit_reveal and not null:
         notes.append("commit-reveal is on: new weights count once they are revealed, an epoch later or more, and what others have "
                      "committed and not revealed is not included")
@@ -314,7 +319,7 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
                 " (%+.0f%%)" % (100 * (v["changed"] / v["now"] - 1)) if v["now"] > 0 else ""))
             if pot >= 1:
                 L.append("the dividends are a share of about {:,.0f} alpha a day for all validators and their stakers".format(pot))
-        L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
+        L.append("%.1f%% of incentive and %.1f%% of dividends move to other uids" % (100 * d["miner_incentive_moved"], 100 * d["dividends_moved"]))
         cut = [c for c in fc.clipped() if c[1] - c[2] >= 0.0005]             # what shows as 0.000 explains nothing
         if mine and cut and mine["validator_trust"]["changed"] < 0.95:
             L += ["", "WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)"] + ["  " + x for x in _t(cut[:5], [

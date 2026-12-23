@@ -182,3 +182,11 @@ def test_a_subnet_without_epochs():
     m.params.tempo = 0
     with pytest.raises(ValueError, match="no epochs"):
         forecast(m)
+
+
+def test_a_change_of_settings_is_summed_up(m):
+    fc = forecast(m, [("kappa", 39321), ("yuma3", True)], epochs=20)
+    d = fc.to_dict()
+    assert fc.changes == ["kappa: 0.5 -> 0.6", "yuma3: False -> True"] and d["dividends_moved"] > 0
+    assert "%.1f%% of dividends move" % (100 * d["dividends_moved"]) in render_forecast(fc)
+    assert any("yuma3 is what the subnet has already" in n for n in forecast(m, [("yuma3", False)]).notes)
