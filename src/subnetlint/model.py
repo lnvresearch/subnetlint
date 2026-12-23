@@ -193,15 +193,19 @@ class Metagraph:
     def null_consensus(self) -> bool:
         return self.params.consensus_mode == "null"
 
-    def alpha_per_day(self, incentive: np.ndarray, dividends: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """What these incentive and dividend shares pay in the subnet's own token, at the emission of its last epoch.
+    def alpha_per_day(self) -> Tuple[float, float]:
+        """What the subnet pays all its miners and all its validators a day in its own token, at the emission of its last epoch.
 
-        The chain adds both vectors up and pays by share of that sum, so miners and validators normally get half each.
-        A block takes 12 seconds, so a day has 7200. Zero for synthetic subnets, which have no emission.
+        The chain adds incentive and dividends up and pays by share of that sum, normally half each; a block takes 12 seconds,
+        so a day has 7200. Miner incentive on the owner's hotkeys is part of the first number, although it is burned or
+        recycled. The second is split further among child keys, root and subnet stake and the validators' take, so a
+        validator's dividend share times this is not what its hotkey receives. Zero for synthetic subnets.
         """
-        both = float(incentive.sum() + dividends.sum())
-        rate = 0.0 if self.network == "synthetic" or both <= 0 else float(self.emission.sum()) * 7200 / self.params.tempo / both
-        return incentive * rate, dividends * rate
+        inc, div = float(self.earned().sum()), float(self.dividends.sum())
+        if self.network == "synthetic" or inc + div <= 0:
+            return 0.0, 0.0
+        rate = float(self.emission.sum()) * 7200 / self.params.tempo / (inc + div)
+        return inc * rate, div * rate
 
     def age(self) -> np.ndarray:
         """Blocks since registration."""

@@ -5,45 +5,37 @@ no TAO.
 
 | You run a... | Question | Command |
 |---|---|---|
-| validator | If I set these weights, what happens to my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights mine.json` |
-| subnet | What changes if I turn on Yuma3 or move kappa? | `subnetlint forecast --netuid 1 --set yuma3=on --epochs 50` |
+| validator | If I deploy this scoring code, do I keep my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights new.json --current current.json` |
+| subnet | What changes if I turn on liquid alpha or move kappa? | `subnetlint forecast --netuid 1 --set liquid_alpha=on --epochs 50` |
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
 | miner | Does this subnet pay miners, or burn it? Who decides? | `subnetlint scan --netuid 1` |
 
+**A real case.** In December 2026 a validator on subnet 101 changed its weights, and at block 9752046 its trust fell from
+0.95 to 0.099. This is the forecast from the state two epochs earlier. The files are in this repository, so you can run it
+yourself, offline:
+
 ```
-$ subnetlint forecast --netuid 1 --uid 253 --weights mine.json --epochs 20
-subnet 1 (finney)  block 9781709  20 epochs ahead, around block 9783602 (in 1893 blocks)
-change: uid 253 sets 2 weights
-note: rate limit: uid 253 can set weights again in 84 blocks
-note: commit-reveal is on: weights still hidden may be revealed at the epoch and are not included
-2.1% of incentive moves to other uids
+$ subnetlint forecast --snapshot tests/fixtures/backtest-sn101-before.json.gz --uid 60 \
+      --weights examples/real-event/new.json --current examples/real-event/current.json
+subnet 101 Tag101 (finney)  block 9751326  next epoch around block 9751686 (in 360 blocks)
+change: uid 60 sets 246 weights instead of what its current code would set now
+effect on uid 60: trust 0.992 -> 0.100, dividends 8.01% -> 7.16% (-11%)
+the dividends are a share of about 2,955 alpha a day for all validators and their stakers
 
-VALIDATORS (top by stake)
-  uid    hotkey        stake%  votes  vtrust          dividend%
-  252    5HbNZ77cXQ..  76.1    yes    1.000           77.22 -> 82.28
-  253 *  5CUbyC2Ez7..  9.5     yes    1.000 -> 0.282  9.67 -> 3.74
-  26     5Ev5mQXPh6..  8.7     yes    0.990           8.77 -> 9.35
-  226    5CAQAgXxoU..  1.8     yes    1.000           1.86 -> 1.99
-  52     5D1saVvssc..  1.3     yes    0.994           1.32 -> 1.41
-  248    5HCFWvRqzS..  1.2     no     0.000           0.00
-  30     5EFPftBRyA..  1.1     yes    0.994           1.05 -> 1.12
-  203    5HBugr1SH2..  0.1     yes    0.999           0.06 -> 0.07
-  206    5H3ZmTZQkN..  0.1     no     0.000           0.00
-  138    5E2LP6EnZ5..  0.0     yes    0.999           0.04 -> 0.05
-  65     5DRgDwMD6m..  0.0     no     0.000           0.00
-
-INCENTIVE (largest changes)
-  uid  hotkey        incentive%
-  248  5HCFWvRqzS..  53.38 -> 51.82  burned/recycled
-  182  5DDHArUHXL..  19.28 -> 20.72
-  32   5H97oJtmYu..  8.89 -> 9.55
-  184  5CqzE51d5g..  18.46 -> 17.91
+WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)
+  uid  hotkey        yours%  consensus%  trust lost
+  0    5H6Dezn7fr..  90.02   0.00        0.900
+...
 ```
 
-The forecast runs the chain's own epoch arithmetic on the subnet's live state. You can check it against a real epoch of
-any subnet with one command, `subnetlint replay --netuid 1`. On 2026-12-22 we did
-that for all 142 subnets: incentive matched the chain to 1/65535 on every uid of every subnet, and so did consensus, trust and
-dividends on the 132 subnets with a single mechanism. [Details](docs/FINDINGS.md#how-close-is-the-epoch-model-to-the-chain).
+**How far to trust it.** Two separate questions, both checked against the chain:
+
+* *Is the arithmetic right?* `subnetlint replay --netuid N` recomputes the last epoch of any subnet and compares every uid
+  with what the chain stored. @@REPLAY@@
+* *Do forecasts come true?* `subnetlint backtest --netuid N` repeats past weight updates with only what was known before.
+  @@BACKTEST@@
+
+Method, data and what this does not show: [docs/FINDINGS.md](docs/FINDINGS.md).
 
 > **Hackathon note.** subnetlint is new code, written from scratch for the 2026 Bittensor Global Hackathon (Track 2,
 > Developer Tools & Infrastructure). It reuses no pre-existing project code.
@@ -54,7 +46,7 @@ dividends on the 132 subnets with a single mechanism. [Details](docs/FINDINGS.md
 git clone https://gitlab.com/lnvresearch/subnetlint.git && cd subnetlint
 python3 -m venv .venv && . .venv/bin/activate
 pip install .                   # Python 3.9 or newer; the only dependency is numpy
-subnetlint scan --netuid 1      # takes about 15 seconds
+subnetlint scan --netuid 1      # a few seconds; longer when the public node is busy
 ```
 
 ## Health check: `scan`
@@ -100,17 +92,20 @@ FINDINGS
 | SL104 | Incentive burned or kept by validators | SL501 | Commit-reveal disabled |
 | SL105 | Null consensus: one validator decides | SL502-505 | Activity cutoff, rate limit, immunity, min weights |
 | SL201-203 | Stale / slow / weightless validators | SL601 | Validator earning far below stake share |
-| SL204-205 | Low validator trust, weak agreement | SL701, SL702 | No usable data; more than one mechanism |
+| SL204-205 | Low validator trust, weak agreement | SL701, SL702 | No usable data; several mechanisms |
 | SL206 | Degenerate (uniform / single-target) weights | SL301, SL302 | Identical weights; lagged weight copying |
 
 ```bash
 subnetlint scan --netuid 64 --format html -o report.html     # single file, no scripts, easy to share
 subnetlint scan --netuid 64 --format json                    # machine readable
 subnetlint scan --netuid 64 --ignore SL401,SL405             # leave rules out
-subnetlint survey --netuids 1,3,8,64 --save-dir snaps/       # one line per subnet
+subnetlint scan --netuid 64 --block 9700000                  # as it was then (from an archive node if need be)
+subnetlint survey --netuids 1,3,8,64 --html overview.html    # several subnets on one page; all of them by default
 subnetlint snapshot --netuid 64 -o monday.json.gz            # record now, lint or forecast later, offline
 subnetlint scan --netuid 64 --previous monday.json.gz        # lagged weight copying needs two points in time
 ```
+
+Subnets that split their emission over several incentive mechanisms are checked mechanism by mechanism.
 
 `--network` takes `finney` (default), `test`, `lite`, `archive` or the HTTP(S) URL of your own node.
 Exit codes: `0` ok, `1` bad input, `2` finding at or above `--fail-on` (or trust below `--min-vtrust`), `3` network error.
@@ -138,15 +133,21 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/git
 `--set` it computes it a second time with your change and shows both.
 
 * `--weights FILE --uid UID_OR_HOTKEY`: the `uids` and `weights` you would pass to the SDK, as
-  `{"uids": [182, 32], "weights": [1, 1]}` or `{"182": 1, "32": 1}`. It also lists reasons the chain would reject or ignore
-  them: no permit, stake below the threshold, too few uids, over the weight limit, rate limit not over yet.
+  `{"uids": [182, 32], "weights": [1, 1]}` or `{"182": 1, "32": 1}`. The output shows which uids cost you trust. It also lists
+  reasons the chain would reject or ignore the weights: no permit, stake below the threshold, too few uids, over the weight
+  limit, rate limit not over yet.
+* `--current FILE`: what your present code would set *now*, in the same format. **Give this whenever you test new scoring
+  code.** The weights on chain are an epoch or more old, and when miners' scores move, every validator moves. Compared with the
+  old weights, even a perfect update looks like a loss of trust. With `--current` the other validators are assumed to move the
+  way your present code did, and what remains is the effect of your change.
+* `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
   `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`.
 * `--epochs N`: bonds build up slowly, so look further ahead to see the full effect on dividends.
 * `--min-vtrust 0.8`: exit with status 2 if your validator would end below that. Useful before deploying scoring code.
 
-It assumes everybody else keeps their current weights. With commit-reveal on, weights that are still hidden are not
-included.
+Validators that voted within the last epoch are assumed to keep voting. With commit-reveal on, weights that are still hidden
+are not included.
 
 ## In your tests: pytest
 
@@ -198,7 +199,7 @@ Versions before 0.3.0 reported wrong stake shares and one rule that was not a fi
 
 ```bash
 subnetlint archive build snaps/ -o out/                      # lint + manifest.json (deterministic)
-subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install -e ".[arweave]"
+subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install ".[arweave]"
 subnetlint archive verify <manifest-tx-id> --check-chain     # anyone can run this, no key
 ```
 
@@ -207,11 +208,10 @@ not that it was read honestly from the chain. See [docs/ARCHIVE.md](docs/ARCHIVE
 
 ## Limitations
 
-* **Forecasts assume nobody else moves.** Registrations, stake changes and other validators' new weights before the epoch
-  are not predicted.
+* **Forecasts do not predict the market.** Registrations, stake changes and a change of mind by other validators are not
+  foreseen. `--current` covers the common case, that everybody's scores move together.
 * **Identical weights are evidence, not proof.** Validators running the same deterministic scorer, or one entity running
   several hotkeys, look the same as weight copying. SL301 says so in its message.
-* **Only mechanism 0 is analysed** on subnets that have several (SL702 says when that is the case).
 * **Snapshots from before 0.3.0** lack bonds and consensus settings. `scan` still judges them the way it did then, so that
   archived reports reproduce; `forecast` refuses them.
 * Public endpoints rate-limit. The client waits and retries; use `--network` for your own node.
@@ -229,6 +229,7 @@ not that it was read honestly from the chain. See [docs/ARCHIVE.md](docs/ARCHIVE
 ## Development
 
 ```bash
+pip install --upgrade pip  # the one that comes with Python 3.9 is too old for editable installs
 pip install -e ".[test]"
 pytest -q                  # no network needed
 pytest -q examples

@@ -68,16 +68,13 @@ def test_survey_of_recorded_snapshots(tmp_path, capsys):
 
 def test_pay_in_tokens():
     m = subnet()
-    inc, div = m.alpha_per_day(m.incentive, m.dividends)
-    assert inc.sum() == pytest.approx(0.82 * 7200 / 2, rel=1e-6) and div.sum() == pytest.approx(inc.sum())
+    assert m.alpha_per_day() == pytest.approx((0.82 * 7200 / 2, 0.82 * 7200 / 2), rel=1e-6)
     uid, miner = int(m.validators()[0]), int(m.miners()[-1])
     fc = forecast(m, uid=uid, weights={miner: 1.0})
-    row = next(v for v in fc.to_dict()["validators"] if v["uid"] == uid)
-    assert row["alpha_per_day"]["now"] == pytest.approx(row["dividends"]["now"] * 2952, rel=1e-3)
-    assert "alpha a day for the hotkey" in render_forecast(fc)
+    assert fc.to_dict()["alpha_per_day"] == {"miners": 2952.0, "validators": 2952.0}
+    assert "a share of about 2,952 alpha a day" in render_forecast(fc)
     m.network = "synthetic"
-    assert m.alpha_per_day(m.incentive, m.dividends)[1].sum() == 0
-    assert "alpha a day" not in render_forecast(forecast(m, uid=uid, weights={miner: 1.0}))
+    assert m.alpha_per_day() == (0.0, 0.0) and "alpha a day" not in render_forecast(forecast(m, uid=uid, weights={miner: 1.0}))
 
 
 def test_burn_is_told_in_tokens():

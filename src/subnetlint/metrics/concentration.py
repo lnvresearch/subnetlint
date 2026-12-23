@@ -17,7 +17,7 @@ def _withheld(m, v, tot, met):
         return []
     parts = []
     if burned > 0:
-        daily = float(m.alpha_per_day(earned, m.dividends)[0][own].sum())
+        daily = burned * m.alpha_per_day()[0]
         parts.append("%.0f%% of miner incentive goes to the subnet owner's hotkeys, where the chain burns or recycles it%s"
                      % (100 * burned, " (about {:,.0f} alpha a day)".format(daily) if daily >= 1 else ""))
     if kept >= 0.005:

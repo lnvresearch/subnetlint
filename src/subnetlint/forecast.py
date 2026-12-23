@@ -182,21 +182,19 @@ class Forecast:
         def pair(name: str, u: int) -> Dict[str, float]:
             return {"now": round(float(getattr(b, name)[u]), 6), "changed": round(float(getattr(r, name)[u]), 6)}
 
-        daily = [m.alpha_per_day(x.incentive, x.dividends) for x in (b, r)]
-
-        def pay(k: int, u: int) -> Dict[str, float]:
-            return {"now": round(float(daily[0][k][u]), 3), "changed": round(float(daily[1][k][u]), 3)}
+        daily = m.alpha_per_day()
 
         inc = np.flatnonzero((b.incentive > 0) | (r.incentive > 0))
         return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
                 "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
+                "alpha_per_day": {"miners": round(daily[0], 1), "validators": round(daily[1], 1)},
                 "clipped": [{"uid": u, "weight": round(w, 6), "consensus": round(c, 6)} for u, w, c in self.clipped()],
                 "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
                                 "votes": bool(r.active_stake[u] > 0), "validator_trust": pair("validator_trust", u),
-                                "dividends": pair("dividends", u), "alpha_per_day": pay(1, u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
+                                "dividends": pair("dividends", u)} for u in sorted(_validators(m), key=lambda u: -m.stake[u])],
                 "miners": [{"uid": int(u), "hotkey": m.hotkeys[u], "withheld": u in (m.owner_uids or []),
-                            "incentive": pair("incentive", u), "alpha_per_day": pay(0, u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
+                            "incentive": pair("incentive", u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
 
 
 def _validators(m: Metagraph) -> List[int]:
@@ -240,7 +238,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
         cur = replace(cur, params=replace(cur.params, **dict(settings)))
         changes += ["%s: %s -> %s" % (k, getattr(m.params, k), v) for k, v in settings]
     if m.params.commit_reveal and not m.null_consensus:
-        notes.append("commit-reveal is on: weights still hidden may be revealed at the epoch and are not included")
+        notes.append("commit-reveal is on: new weights stay hidden for an epoch or more before they count, and what others have hidden is not included")
     if m.mechanisms:
         notes.append("the subnet has %d mechanisms; all numbers are blended by their share of emission: %s"
                      % (len(m.mechanisms), ", ".join("%.4g%%" % (100 * s) for s in m.mechanism_split)))
@@ -269,12 +267,12 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
     if changed:
         mine = next((v for v in d["validators"] if v["uid"] == fc.uid), None)
         if mine:
-            t, v, a = mine["validator_trust"], mine["dividends"], mine["alpha_per_day"]
+            t, v, pot = mine["validator_trust"], mine["dividends"], d["alpha_per_day"]["validators"]
             L.append("effect on uid %d: trust %.3f -> %.3f, dividends %.2f%% -> %.2f%%%s" % (
                 fc.uid, t["now"], t["changed"], 100 * v["now"], 100 * v["changed"],
                 " (%+.0f%%)" % (100 * (v["changed"] / v["now"] - 1)) if v["now"] > 0 else ""))
-            if a["now"] >= 1 or a["changed"] >= 1:
-                L.append("that is about {:,.0f} -> {:,.0f} alpha a day for the hotkey and those who delegate to it".format(a["now"], a["changed"]))
+            if pot >= 1:
+                L.append("the dividends are a share of about {:,.0f} alpha a day for all validators and their stakers".format(pot))
         L.append("%.1f%% of incentive moves to other uids" % (100 * d["miner_incentive_moved"]))
         cut = fc.clipped()
         if mine and cut and mine["validator_trust"]["changed"] < 0.95:
