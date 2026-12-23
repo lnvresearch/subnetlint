@@ -1,7 +1,11 @@
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
+from subnetlint import cli
 from subnetlint.cli import main
 from subnetlint.model import load_snapshot, save_snapshot
 from subnetlint.sim import synthetic
@@ -168,3 +172,47 @@ def test_text_report_respects_width(tmp_path, capsys):
     main(["scan", "--snapshot", p, "--width", "80", "-v"])
     out = capsys.readouterr().out
     assert max(len(line) for line in out.splitlines()) <= 80
+
+
+def test_an_output_that_cannot_be_written_is_found_out_first(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("subnetlint.cli.fetch_metagraph", lambda *a, **k: pytest.fail("the chain was read"))
+    bad = str(tmp_path / "missing" / "x.json")
+    for args in (["scan", "--netuid", "1", "-o", bad], ["snapshot", "--netuid", "1", "-o", bad], ["scan", "--netuid", "1", "--save", str(tmp_path)],
+                 ["survey", "--netuids", "1", "--json", bad], ["weights", "--netuid", "1", "--uid", "0", "-o", bad]):
+        assert main(args) == 1 and "cannot write to" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field,value", [("last_epoch", "soon"), ("emission_split", [0, None, 0, 0, 1]), ("owner_uids", [9999]), ("axons", ["x"])])
+def test_damaged_snapshots_are_refused(tmp_path, capsys, field, value):
+    p = tmp_path / "s.json"
+    save_snapshot(synthetic(), str(p))
+    p.write_text(json.dumps(dict(json.loads(p.read_text()), **{field: value})))
+    assert main(["scan", "--snapshot", str(p)]) == 1 and "not a complete subnetlint snapshot" in capsys.readouterr().err
+
+
+def test_the_command_itself(tmp_path):
+    """Exit codes survive a closed pipe, and a name in any script survives a terminal without it."""
+    p = str(tmp_path / "s.json.gz")
+    m = synthetic(scenarios=["whale"])
+    m.name = "ho\u03c4"
+    save_snapshot(m, p)
+    env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONPATH=os.pathsep.join(sys.path))
+    cmd = [sys.executable, "-m", "subnetlint", "scan", "--snapshot", p, "--fail-on", "high"]
+    r = subprocess.run(cmd, env=env, stdout=subprocess.PIPE)
+    assert r.returncode == 2 and b"ho?" in r.stdout
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        assert subprocess.run(cmd, env=env, stdout=write, stderr=subprocess.PIPE).returncode == 2
+    finally:
+        os.close(write)
+
+
+@pytest.mark.parametrize("code,at_once", [(0, False), (2, False), (3, True), (130, True)])
+def test_threads_that_wait_for_the_node_do_not_delay_the_exit(monkeypatch, code, at_once):
+    left = []
+    monkeypatch.setattr(cli, "main", lambda: code)
+    monkeypatch.setattr(cli.os, "_exit", left.append)
+    with pytest.raises(SystemExit) as ex:
+        cli.run()
+    assert ex.value.code == code and left == [code] * at_once

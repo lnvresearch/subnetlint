@@ -35,7 +35,7 @@ test = ["pytest>=7"]
 arweave = ["cryptography>=41"]
 
 [project.scripts]
-subnetlint = "subnetlint.cli:main"
+subnetlint = "subnetlint.cli:run"
 
 [project.entry-points.pytest11]
 subnetlint = "subnetlint.pytest_plugin"

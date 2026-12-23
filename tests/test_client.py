@@ -187,3 +187,12 @@ def test_garbage_from_a_node_is_an_error_of_the_node():
     st[C.netuid_key("Incentive", m.netuid)] = b"\xfe\xff\xff\xff"
     with pytest.raises(C.RpcError, match="cannot be read"):
         C.fetch_metagraph(m.netuid, client=FakeClient(st, block=m.block))
+
+
+@pytest.mark.parametrize("answer", ["foo", [1], 5, None, {}])
+def test_answers_that_make_no_sense_are_errors_of_the_node(answer):
+    c = C.Client("finney")
+    c.call = lambda method, params=None: answer
+    for read in (c.head, c.list_netuids, lambda: c.number("0x00"), lambda: c.query([b"a"], "0x00")):
+        with pytest.raises(C.RpcError):
+            read()

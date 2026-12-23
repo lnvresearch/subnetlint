@@ -26,7 +26,11 @@ def _emit(text: str, out: Optional[str]) -> None:
             fh.write(text)
         print("wrote %s" % out, file=sys.stderr)
     else:
-        sys.stdout.write(text)
+        try:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+        except BrokenPipeError:             # the reader, for example head, has seen enough; the exit code still counts
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def _render(rep, fmt: str, color: bool, verbose: bool, width: int = 0) -> str:
@@ -39,6 +43,14 @@ def _render(rep, fmt: str, color: bool, verbose: bool, width: int = 0) -> str:
 
 def _say(text: str) -> None:
     print("subnetlint: " + text, file=sys.stderr, flush=True)
+
+
+def _writable(*paths: Optional[str]) -> None:
+    """Find out before the chain is read, not after, that a result cannot be written."""
+    for p in paths:
+        folder = os.path.dirname(p or "") or "."
+        if p and p != "-" and (os.path.isdir(p) or not os.path.isdir(folder) or not os.access(p if os.path.exists(p) else folder, os.W_OK)):
+            raise ValueError("cannot write to %s" % p)
 
 
 def _client(args) -> Client:
@@ -62,6 +74,7 @@ def _load(args):
 
 
 def cmd_scan(args) -> int:
+    _writable(args.out, args.save)
     base = load_baseline(args.baseline, args.netuid) if args.baseline else None
     ignore = [c.strip().upper() for c in args.ignore.split(",") if c.strip()]
     unknown = [c for c in ignore if c not in RULES]
@@ -84,6 +97,7 @@ def cmd_scan(args) -> int:
 
 
 def cmd_snapshot(args) -> int:
+    _writable(args.out)
     m = _load(args)
     save_snapshot(m, args.out)
     print("saved subnet %d at block %d (%d neurons) to %s" % (m.netuid, m.block, m.n, args.out), file=sys.stderr)
@@ -97,6 +111,7 @@ def cmd_list(args) -> int:
 
 
 def cmd_survey(args) -> int:
+    _writable(args.json, args.html)
     if args.snapshots:
         if args.netuids or args.block or args.save_dir:
             raise ValueError("--snapshots reads recorded files; it does not go with --netuids, --block or --save-dir")
@@ -115,12 +130,13 @@ def cmd_survey(args) -> int:
 
 
 def _survey(args, sources) -> int:
-    rows = []
+    rows, code = [], 1
     for label, load in sources:
         try:
             m = load()
-        except (RpcError, KeyError, ValueError) as ex:
+        except (RpcError, KeyError, ValueError, OSError) as ex:
             print("%s: skipped (%s)" % (label, str(ex)[:80]), file=sys.stderr)
+            code = 3 if isinstance(ex, RpcError) and not isinstance(ex, UnknownSubnet) else code
             continue
         if args.save_dir:
             os.makedirs(args.save_dir, exist_ok=True)
@@ -136,7 +152,7 @@ def _survey(args, sources) -> int:
     if args.html and rows:
         with open(args.html, "w", encoding="utf-8") as fh:
             fh.write(render_overview(rows))
-    return 0 if rows else 3
+    return 0 if rows else code
 
 
 def cmd_sim(args) -> int:
@@ -154,6 +170,7 @@ def cmd_sim(args) -> int:
 
 
 def cmd_forecast(args) -> int:
+    _writable(args.out)
     settings = [parse_setting(s) for s in args.set or []]
     weights = load_weights(args.weights) if args.weights else None
     if args.min_vtrust is not None and args.uid is None:
@@ -166,6 +183,8 @@ def cmd_forecast(args) -> int:
     if args.mechanism is not None and weights is None:
         raise ValueError("--mechanism says which mechanism --weights are for: give both")
     m = _load(args)
+    if args.min_vtrust is not None and dict(settings).get("consensus_mode", m.params.consensus_mode) == "null":
+        raise ValueError("--min-vtrust: under Null consensus nobody has validator trust")
     uid = find_uid(m, args.uid) if args.uid is not None else None
     fc = forecast(m, settings, uid, weights, args.epochs, args.mechanism, current)
     _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
@@ -176,6 +195,7 @@ def cmd_forecast(args) -> int:
 
 
 def cmd_weights(args) -> int:
+    _writable(args.out)
     m = _load(args)
     d = dump_weights(m, find_uid(m, args.uid), args.mechanism)
     _emit(json.dumps(d) + "\n", args.out)
@@ -183,6 +203,7 @@ def cmd_weights(args) -> int:
 
 
 def cmd_backtest(args) -> int:
+    _writable(args.out)
     d = backtest(args.netuid, args.epochs, args.block, _client(args), _say if sys.stderr.isatty() else None)
     _emit(json.dumps(d, indent=2) + "\n" if args.format == "json" else render_backtest(d), args.out)
     return 0
@@ -233,6 +254,15 @@ def _netuid(text: str) -> int:
     if not text.isdigit() or int(text) > 65535:
         raise argparse.ArgumentTypeError("%r is not a subnet id" % text)
     return int(text)
+
+
+def _trust(text: str) -> float:
+    try:
+        if 0 <= float(text) <= 1:
+            return float(text)
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("%r is not a number from 0 to 1" % text)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -297,7 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--mechanism", type=int, metavar="K", help="mechanism the weights are for, if several of them pay")
     s.add_argument("--set", action="append", metavar="NAME=VALUE", help="repeatable, for example --set yuma3=on --set kappa=0.6")
     s.add_argument("--epochs", type=int, default=1, help="look this many epochs ahead, with weights unchanged (default 1)")
-    s.add_argument("--min-vtrust", type=float, help="exit with status 2 if --uid ends below this validator trust")
+    s.add_argument("--min-vtrust", type=_trust, help="exit with status 2 if --uid ends below this validator trust")
     s.add_argument("--format", choices=["text", "json"], default="text")
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_forecast)
@@ -357,3 +387,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ans104.MissingCrypto as ex:
         print("error: %s" % ex, file=sys.stderr)
         return 1
+
+
+def run() -> None:
+    """The ``subnetlint`` command: ``main``, and an exit that neither waits for unfinished requests nor trips over a closed pipe."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")            # subnet names use letters that not every terminal has
+    code = main()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:                                     # for example a pipe to a program that has ended
+            os._exit(code)
+    if code in (3, 130):                                    # threads may still be waiting for the node, and Python would wait for them
+        os._exit(code)
+    sys.exit(code)

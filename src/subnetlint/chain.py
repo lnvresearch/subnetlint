@@ -7,6 +7,7 @@ installs with numpy alone.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import http.client
 import json
@@ -231,6 +232,17 @@ class UnknownSubnet(RpcError):
     """The node works, but there is no such subnet."""
 
 
+def _readable(read: Callable) -> Callable:
+    """Turn an answer that makes no sense into an ``RpcError``."""
+    @functools.wraps(read)
+    def checked(self, *args, **kw):
+        try:
+            return read(self, *args, **kw)
+        except (struct.error, LookupError, TypeError, ValueError, AttributeError) as ex:
+            raise RpcError("%s sent an answer that cannot be read (%s: %s)" % (self._parts.hostname, type(ex).__name__, str(ex)[:120])) from ex
+    return checked
+
+
 class Client:
     def __init__(self, network: str = "finney", timeout: float = 60.0, retries: int = 7,
                  on_wait: Optional[Callable[[str], None]] = None):
@@ -285,7 +297,7 @@ class Client:
                 self._id += 1
                 out = json.loads(self._post(json.dumps({"id": self._id, "jsonrpc": "2.0", "method": method,
                                                         "params": params or []}).encode()))
-                if "error" in out:
+                if out.get("error"):
                     if out["error"].get("code") == 429 or "rate limit" in str(out["error"]).lower():
                         raise OSError("rate limited by the node")          # retried below, with backoff
                     raise RpcError("%s: %s" % (method, out["error"]))
@@ -313,10 +325,12 @@ class Client:
         raise RpcError("%s failed after %d attempts: %s" % (method, self.retries, last))
 
     # -- storage helpers (all reads pinned to one block hash) -----------------
+    @_readable
     def head(self) -> Tuple[str, int]:
         h = self.call("chain_getFinalizedHead")
         return h, self.number(h)
 
+    @_readable
     def number(self, at: str) -> int:
         hdr = self.call("chain_getHeader", [at])
         if not hdr:
@@ -325,10 +339,11 @@ class Client:
 
     def hash_of(self, block: int) -> str:
         h = self.call("chain_getBlockHash", [block])
-        if not h:                      # without a hash, a node would answer for its latest block instead
+        if not h or not isinstance(h, str):                      # without a hash, a node would answer for its latest block instead
             raise RpcError("the node does not know block %d" % block)
         return h
 
+    @_readable
     def query(self, keys: Sequence[bytes], at: str, chunk: int = 300, workers: int = 3) -> List[Optional[bytes]]:
         batches = [["0x" + k.hex() for k in keys[i:i + chunk]] for i in range(0, len(keys), chunk)]
 
@@ -347,10 +362,12 @@ class Client:
             self._pool = ThreadPoolExecutor(max_workers=workers)      # kept, and with it the connection of each thread
         return [v for part in self._pool.map(run, batches) for v in part]
 
+    @_readable
     def one(self, key: bytes, at: str) -> Optional[bytes]:
         v = self.call("state_getStorage", ["0x" + key.hex(), at])
         return bytes.fromhex(v[2:]) if v else None
 
+    @_readable
     def list_netuids(self, at: Optional[str] = None) -> List[int]:
         pre = "0x" + prefix("NetworksAdded").hex()
         nets: List[int] = []
@@ -362,6 +379,8 @@ class Client:
             if len(ks) < 500 or ks[-1] == start or len(nets) > 65536:
                 break
             start = ks[-1]
+        if not nets:
+            raise RpcError("%s knows no subnets: is it a node of the Bittensor chain?" % self._parts.hostname)
         return sorted(set(nets))
 
 
