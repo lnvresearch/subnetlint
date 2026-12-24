@@ -13,6 +13,10 @@ on:
         description: Publish the result if all checks pass. Leave it off to try everything but that.
         type: boolean
         default: false
+      from_repository:
+        description: Compare with the data in the repository instead of the published ones. Only if the published list is missing or damaged.
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: pages
@@ -22,7 +26,7 @@ jobs:
   build:
     if: github.repository == 'lnvresearch/subnetlint'        # copies of the repository leave the node alone
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     permissions:
       contents: read
     env:
@@ -38,8 +42,11 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Fetch the list of what is published now
         run: |
+          if [ "$FROM_REPOSITORY" = true ]; then cp docs/try/data/index.js published.js; exit; fi
           curl --fail --silent --show-error --location --max-time 60 --retry 2 --retry-delay 20 --max-filesize 1000000 \
             -o published.js "https://lnvresearch.github.io/subnetlint/try/data/index.js?run=$GITHUB_RUN_ID"
+        env:
+          FROM_REPOSITORY: ${{ inputs.from_repository }}
       - name: Read all subnets and check them
         run: python tools/refresh.py site --previous published.js
       - name: Test the page with the new data

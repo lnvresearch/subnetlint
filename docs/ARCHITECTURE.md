@@ -57,12 +57,16 @@ The files in `docs/try/data/` are of 23 December 2026 and stay that way. The pub
 
 1. `tools/refresh.py` reads every subnet at one finalized block from a public node, one request at a time with a pause after each (about
    1,100 requests), and builds a copy of `docs/` with the new data. A request is tried four times, and after 20 waits or 40 minutes in all the
-   program gives up until the next day.
+   program gives up until the next day. The second node of step 3 is treated the same way.
 2. It refuses to build the site if the block is not newer than the published one, or its time and the computer's clock are more than 30
-   minutes apart; if the number of subnets is not the one the chain counts, or a subnet has gone that the chain still has, or more than 5
-   have gone or 12 have come at once; if uids, voting validators or bytes are far from the day before; or if four to six subnets, others every day,
-   read again from a second node with the command line, do not give the page's findings and numbers.
-3. `tests/test_web.py` runs on that copy: the page has to calculate what the Python code calculates, on every subnet.
+   minutes apart; if the number of subnets is not the one the chain counts, or a subnet has gone that the chain still has; if values are cut
+   short, or more of them are "not set" than there can be; or if subnets, uids, voting validators or bytes are too far from the published
+   data. The limits (5 subnets gone, 12 new, totals between 0.6 and 1.6 times) are for a day, and grow after a standstill, so that it ends by itself.
+3. A second node is asked for four to six subnets, others every day, and for each one that looks odd: a value missing that every subnet has, no
+   stake, no epoch for weeks, votes or name lost since the last time. Its answer has to give exactly the same file of the page, and for the four to six
+   the command line has to say what the page says. So an odd subnet does not stop the others, and a hole in the first node's answer does not get published. A
+   subnet that cannot be calculated (no uids yet, or new rules) is named on the page instead; with more than three of them, or twelve odd ones, nothing is published.
+   Then `tests/test_web.py` runs on that copy: the page has to calculate what the Python code calculates, on every subnet.
 4. Only then a second job publishes the copy to GitHub Pages. If anything fails, that job does not start, and the last site stays, with
    the date of its data on it.
 
@@ -74,7 +78,11 @@ The examples on the page, those of the README and the video show 23 December. Th
 refresh copies unchanged and a test compares with what is said about them. [The overview of all subnets](https://lnvresearch.github.io/subnetlint/)
 is of that day too.
 
-What these checks cannot see: a node that gives plausible but wrong values for subnets that are not read twice that day.
+What these checks cannot see: a node that gives plausible but wrong values for a subnet that is neither in that day's sample nor odd, such as
+another number for a setting, or one validator's votes left out.
+
+GitHub lets browsers keep a file for ten minutes. A page that still has the old list asks for the new one when a subnet's file is of another
+block, and never shows numbers under the wrong date.
 
 ## Chain data used
 

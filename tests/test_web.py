@@ -18,7 +18,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from subnetlint.forecast import MIN_ALPHA_LOW, check_settings, forecast, parse_setting
+from subnetlint.forecast import MIN_ALPHA_LOW, check_settings, forecast, parse_setting, split_with_miners
 from subnetlint.model import Metagraph
 from subnetlint.sim.epoch import U16, next_epoch_block
 
@@ -174,6 +174,20 @@ def test_every_finding_is_explained_and_no_text_is_broken():
             for text in (x["head"], x["numbers"], x["fix"]):
                 assert text and text == text.strip() and text.endswith((".", "!")) and not re.search(r"  |\.\.|%[sd]|nan|None|\b0 validators|{", text), (d["netuid"], x)
     assert len(seen) >= (10 if REFRESHED else 16)
+
+
+def test_a_subnet_without_findings_and_one_without_anything_to_take_from():
+    """None is like that today, and the page has to live with the first one that is."""
+    d = webdemo.read(FIXED[0])
+    m = webdemo.unpack(d)
+
+    class Clean:
+        metagraph, findings = m, []
+    one, = webdemo.findings(Clean, np.zeros(m.n))
+    assert set(one) == set(d["findings"][0]) and one["severity"] == "info" and one["head"] == "Nothing found here."
+    jobs = [(FIXED[0], (), 1, {"split": s, "miners": x}) for s, x in (([.59, 0, 0, 0, .41], .9), ([.3, .29, 0, 0, .41], 1.0), ([.59 - 1e-12, 0, 0, 0, .41], 1.0))]
+    for (_, _, _, want), js in zip(jobs, javascript(jobs)):
+        assert np.abs(np.array(js["split"]) - split_with_miners(want["split"], want["miners"])).max() <= TOLERANCE
 
 
 def test_the_page_is_self_contained_and_small():

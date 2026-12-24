@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from subnetlint import chain as C
 from subnetlint.sim import synthetic
@@ -24,6 +25,13 @@ def test_compact_roundtrip():
     from fake_chain import compact
     for n in (0, 5, 63, 64, 255, 1000, 16383, 20000):
         assert C.compact(compact(n))[0] == n
+
+
+def test_a_value_cut_short_is_not_a_smaller_value():
+    assert C.dec_int(b"\x68\x01", 2) == 360 and C.dec_int(None, 8) == 0
+    for read in (lambda: C.dec_int(b"\x68", 2), lambda: C.dec_name(b"\x10abc"), lambda: C.dec_family(b"\x04" + bytes(39))):
+        with pytest.raises(ValueError):
+            read()
 
 
 def test_axon_decode():

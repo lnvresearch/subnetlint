@@ -34,6 +34,7 @@ FIELDS = ("incentive", "dividends", "validator_trust", "consensus", "active_stak
 PARAMS = ("tempo", "activity_cutoff", "weights_rate_limit", "commit_reveal", "consensus_mode", "kappa", "yuma3", "bonds_penalty",
           "bonds_moving_avg", "liquid_alpha", "liquid_alpha_mode", "alpha_low", "alpha_high", "alpha_steepness", "stake_threshold")
 USUAL = 0.41                      # the miners' part of the emission unless the owner changes it (0.41000229 on chain)
+NOTHING = "none"                  # the code of a subnet without findings
 UNIT = 1e8                        # weights in a snapshot have eight decimals
 
 # Which finding a visitor reads first, among those of the same severity.
@@ -166,8 +167,8 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
                     "0 alpha a day; with the default it would pay about %s." % (
                         _many(earning, "miner"), "has" if earning == 1 else "have", _n(per_day * net)), fix)
         if not paid:
-            return ("Nothing is set aside for miners.", "The owner has set the miners' share of new tokens to 0%% (default: 41%%), and no miner "
-                    "has a score. %s" % burned, fix)
+            return ("Nothing is set aside for miners.", ("The owner has set the miners' share of new tokens to 0%% (default: 41%%), and no miner "
+                    "has a score. %s" % burned).strip(), fix)
         if d["missing"] <= 0.05:
             return "%s of the new tokens never reach anybody." % _pct(d["burned"]), "They are burned or recycled before anybody is paid.", fix
         return ("Only %s of the new tokens are set aside for miners." % _pct(aside),
@@ -321,7 +322,8 @@ def findings(rep: Report, votes: np.ndarray) -> List[Dict[str, str]]:
     for f in order:
         head, nums, fix = plain(f, rep.metagraph, votes)
         out.append({"code": f.code, "severity": f.severity, "head": head, "numbers": nums, "fix": fix})
-    return out
+    return out or [{"code": NOTHING, "severity": "info", "head": "Nothing found here.", "numbers": "None of the %d rules has anything to report." % len(RULES),
+                    "fix": "nothing."}]
 
 
 # ---- files ----------------------------------------------------------------------------------------------------------------
@@ -355,8 +357,18 @@ def when(seconds: float) -> str:
     return "%d %s %d, %02d:%02d UTC" % (t.tm_mday, month, t.tm_year, t.tm_hour, t.tm_min)
 
 
-def write(ms: Iterable[Metagraph], seconds: float, out: str, only: Optional[List[int]] = None) -> Dict[str, Any]:
-    """The page's files for these subnets, all of one block. ``seconds`` is the time of that block. Returns the index."""
+def page_file(m: Metagraph, rep: Report) -> Dict[str, Any]:
+    """All that the page knows about one subnet."""
+    d = pack(m)
+    same_results(m, unpack(d))
+    d.update(score=rep.score, flows=flows(m), findings=findings(rep, forecast(m).result.active_stake))
+    return d
+
+
+def write(ms: Iterable[Metagraph], seconds: float, out: str, only: Optional[List[int]] = None,
+          left: Optional[List[List[Any]]] = None) -> Dict[str, Any]:
+    """The page's files for these subnets, all of one block. ``seconds`` is the time of that block. Returns the index.
+    ``left``: [netuid, why] for subnets that are left out; it may fill while ``ms`` is read."""
     index: List[List[Any]] = []
     found: Dict[str, int] = {}
     block = None
@@ -366,16 +378,15 @@ def write(ms: Iterable[Metagraph], seconds: float, out: str, only: Optional[List
             raise SystemExit("need snapshots, all of one block")
         block, rep = m.block, lint(m)
         if only is None or m.netuid in only:
-            d = pack(m)
-            same_results(m, unpack(d))
-            d.update(score=rep.score, flows=flows(m), findings=findings(rep, forecast(m).result.active_stake))
             with open(os.path.join(out, "%d.js" % m.netuid), "w", encoding="ascii") as fh:
-                fh.write("subnetlintData(%s);\n" % dump(d))
+                fh.write("subnetlintData(%s);\n" % dump(page_file(m, rep)))
         voters = int(np.any([x.weights.any(axis=1) for x in m.mechanisms or [m]], axis=0).sum())
         index.append([m.netuid, m.name, rep.score, m.n, voters])
-        for kind in sorted({"%s %s" % (f.code, f.severity) for f in rep.findings}):
+        for kind in sorted({"%s %s" % (f.code, f.severity) for f in rep.findings} or {NOTHING + " info"}):
             found[kind] = found.get(kind, 0) + 1
-    whole = {"block": block, "time": int(seconds), "when": when(seconds), "found": found, "subnets": index}
+    whole: Dict[str, Any] = {"block": block, "time": int(seconds), "when": when(seconds), "found": found, "subnets": index}
+    if left:
+        whole["out"] = left
     with open(os.path.join(out, "index.js"), "w", encoding="ascii") as fh:
         fh.write("subnetlintIndex(%s);\n" % dump(whole))
     return whole

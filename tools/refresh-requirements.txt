@@ -1,7 +1,6 @@
-# What tools/refresh.py and tests/test_web.py need, fixed to these files, for Python 3.12 on Linux. To renew:
-# printf "numpy
-pytest
-" | uv pip compile - --generate-hashes --no-annotate --no-header --only-binary :all: --python-version 3.12 --python-platform x86_64-manylinux_2_28
+# What tools/refresh.py and tests/test_web.py need, fixed to these files, for Python 3.12 on Linux. To renew it, write numpy and pytest
+# on a line each into a file and run on it: uv pip compile FILE --generate-hashes --no-annotate --no-header --only-binary :all:
+# --python-version 3.12 --python-platform x86_64-manylinux_2_28
 iniconfig==2.3.1 \
     --hash=sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960 \
     --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7

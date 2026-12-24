@@ -111,9 +111,10 @@ var subnetlintIndex, subnetlintData;
     s.onerror = function () { s.remove(); failed(); };
     document.body.appendChild(s);
   }
+  function key(u) { return now.keys[u] ? now.keys[u] + "… " : ""; }          // the file has the keys of those who vote or get votes
   function fail(text) { $("error").textContent = text; $("error").hidden = !text; }
   function has(set, n) { return set.index.subnets.some(function (s) { return s[0] === n; }) && (set === LATEST || EXAMPLES.some(function (e) { return e.sn === n; })); }
-  // ``more``: quiet (nobody has to be told), note (shown above the subnet), head (the finding the visitor was promised)
+  // ``more``: quiet (nobody has to be told), link (the block of the data a link was made with), head (the finding the visitor was promised)
   function start(set, n, wish, more) {
     var go = { set: set, n: n, wish: wish, more: more || {} };
     wanted = go;
@@ -130,13 +131,33 @@ var subnetlintIndex, subnetlintData;
     }, function () {
       delete set.loading[n];
       if (wanted.set !== set || wanted.n !== n) return;
+      if (set.newer > set.index.block) return renew(set, go);
       if (now) { wanted = { set: from, n: now.netuid, more: {} }; $("subnet").value = String(now.netuid); }
-      fail("The data of subnet " + n + " did not load, or were replaced a moment ago. Load the page again.");
+      fail("The data of subnet " + n + " did not load, or are being replaced. Load the page again in a few minutes.");
     });
   }
-  subnetlintData = function (d) { [LATEST, KEPT].forEach(function (x) { if (x.loading[d.netuid] && x.index.block === d.block) x.data[d.netuid] = d; }); };
+  // The data have been replaced since this list was read, or the browser kept yesterday's list: get today's, then the subnet.
+  function renew(set, go) {
+    var block = set.newer;
+    function failed() { set.newer = 0; fail("The data were replaced a moment ago. Load the page again in a few minutes."); }
+    load(set.dir + "index.js?" + block, function () {
+      var x = reading;
+      reading = null;
+      if (!x || x.block < block) return false;
+      set.index = x; set.data = {}; set.newer = 0;
+      lists();
+      if (wanted !== go) return true;
+      if (has(set, go.n)) start(set, go.n, go.wish, go.more);
+      else fail("There is no subnet " + go.n + " in the data of " + x.when + ". It may have been removed from the network.");
+      return true;
+    }, failed);
+  }
+  subnetlintData = function (d) { [LATEST, KEPT].forEach(function (x) { 
+    if (!x.loading[d.netuid]) return;
+    if (x.index.block === d.block) x.data[d.netuid] = d; else x.newer = d.block;
+  }); };
   subnetlintIndex = function (x) { reading = x; };
-  function ready() {
+  function lists() {
     var subnets = LATEST.index.subnets, worst = byScore(LATEST);
     function options(label, list) {
       var g = el("optgroup");
@@ -144,24 +165,30 @@ var subnetlintIndex, subnetlintData;
       list.forEach(function (s) { var o = el("option", "", s[0] + (s[1] ? "  " + s[1] : "") + "  (score " + s[2] + ")"); o.value = s[0]; g.appendChild(o); });
       return g;
     }
-    $("when").textContent = subnets.length + " subnets as they were on " + LATEST.index.when;
+    var out = LATEST.index.out || [];
+    $("when").textContent = subnets.length + " subnets as they were on " + LATEST.index.when +
+      (out.length ? ". Not shown: " + out.map(function (x) { return "subnet " + x[0] + ", " + x[1]; }).join("; ") : "");
     fill($("subnet"), [options("All subnets", subnets), options("Lowest health scores", worst.slice(0, 12))]);
     $("subnet").disabled = false;
-    fill($("examples"), [el("span", "", "Examples, kept as they were on " + day(KEPT) + ":")].concat(EXAMPLES.map(function (e) {
+    fill($("examples"), [el("span", "", "Examples from " + day(KEPT) + ":")].concat(EXAMPLES.map(function (e) {
       var b = el("button", "", e.text + " (" + e.sn + ")");
       b.type = "button";
       b.onclick = function () { start(KEPT, e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
       return b;
     })));
+  }
+  function ready() {
     var first = EXAMPLES[0];
+    lists();
     if (!fromAddress()) start(has(LATEST, first.sn) ? LATEST : KEPT, first.sn, undefined, { quiet: true, head: first.head });
   }
   function day(set) { return set.index.when.split(",")[0]; }
   function byScore(set) { return set.index.subnets.slice().sort(function (a, b) { return a[2] - b[2] || a[0] - b[0]; }); }
-  function kept(d, note) {                           // which day this is, when it is not the latest one
+  function kept(d, block) {                           // which day this is, when it is not the latest one
     var p = $("kept"), link = el("button", "link", "See subnet " + d.netuid + " on " + LATEST.index.when), old = from === KEPT && LATEST.index.block !== d.block;
+    var note = block && block !== d.block ? "The link was made with other data (block " + count(block) + "). This is subnet " + d.netuid + " as it was on " + from.index.when + ", so the numbers can differ." : "";
     p.hidden = !old && !note;
-    p.textContent = old ? "An example: this is subnet " + d.netuid + " as it was on " + from.index.when + ". It does not change. " : note || "";
+    p.textContent = old ? "An example: this is subnet " + d.netuid + " as it was on " + from.index.when + ". It does not change. " : note;
     if (!old || !has(LATEST, d.netuid)) return;
     link.type = "button";
     link.onclick = function () { start(LATEST, d.netuid); };
@@ -173,15 +200,14 @@ var subnetlintIndex, subnetlintData;
     var q = {};
     location.hash.slice(1).split("&").forEach(function (x) { var i = x.indexOf("="); if (i > 0) q[x.slice(0, i)] = x.slice(i + 1); });
     function share(x) { var v = Number(x); return x && v >= 0 && v <= 1 ? Math.round(v * 100) / 100 : null; }
-    var n = Number(q.subnet), e = Number(q.epochs), block = Number(q.block), old = block === KEPT.index.block && has(KEPT, n), note = "";
+    var n = Number(q.subnet), e = Number(q.epochs), block = Number(q.block), old = block === KEPT.index.block && has(KEPT, n);
     if (!q.subnet) return false;
     if (!old && !has(LATEST, n)) {
       fail("There is no subnet " + (n > 0 ? n + " " : "of that number ") + "in the data of " + LATEST.index.when + ". It may have been removed from the network.");
       return false;
     }
-    if (!old && block && block !== LATEST.index.block) note = "The link was made with other data (block " + count(block) + "). This is subnet " + n + " as it was on " + LATEST.index.when + ", so the numbers can differ.";
     start(old ? KEPT : LATEST, n, { rule: Object.keys(RULES).indexOf(q.rules) >= 0 ? q.rules : null, kappa: share(q.kappa), miners: share(q.miners),
-               epochs: e >= 1 && e <= FAR ? Math.round(e) : 1 }, { quiet: true, note: note });
+               epochs: e >= 1 && e <= FAR ? Math.round(e) : 1 }, { quiet: true, link: old ? 0 : block });
     return true;
   }
   function toAddress(isNew) {
@@ -205,7 +231,7 @@ var subnetlintIndex, subnetlintData;
     if (!given.wish && split[4] < DEFAULT.miners / 2 && pots(split).all >= 1 && mostForMiners() >= DEFAULT.miners) state.miners = DEFAULT.miners;
     tidy();
     if (!given.more.quiet) fail("");
-    kept(d, given.more.note);
+    kept(d, given.more.link);
     $("when2").textContent = index.when + ", block " + index.block;
     $("content").hidden = false;
     document.title = title(d) + ": what is wrong, and what a new setting would do";
@@ -462,13 +488,13 @@ var subnetlintIndex, subnetlintData;
     var held = total(now.raters.map(function (u) { return subnet.stake[u]; })) || 1;
     var others = [base, next].map(function (r) { return Math.max(0, total(r.dividends) - total(now.raters.map(function (u) { return r.dividends[u]; }))); });
     rows($("validators"), now.raters, function (u) { return base.dividends[u]; }, function (u) { return next.dividends[u]; }, function (u, a, b) {
-      return [u === null ? "together" : now.keys[u] + "… " + (now.raters.length === 1 ? "the only voter" : rough(subnet.stake[u] / held) + " of stake") + (next.active_stake[u] > 0 || !(subnet.stake[u] > 0) ? "" : ", " + uncounted(u)),
+      return [u === null ? "together" : key(u) + (now.raters.length === 1 ? "the only voter" : rough(subnet.stake[u] / held) + " of stake") + (next.active_stake[u] > 0 || !(subnet.stake[u] > 0) ? "" : ", " + uncounted(u)),
               exact(a), exact(b)];
     }, ["everybody else with stake", others[0], others[1]]);
     rows($("miners-list"), miners, function (u) { return base.incentive[u] * (money ? before.miners : 1); }, function (u) { return next.incentive[u] * (money ? then.miners : 1); }, function (u, a, b) {
       if (u === null) return ["together", money ? alpha(a) : exact(a), money ? alpha(b) : exact(b)];
       var x = exact(base.incentive[u]), y = exact(next.incentive[u]);
-      return [now.keys[u] + "…" + (money ? " " + (x === y ? x : x + " → " + y) : "") + (now.owner_uids.indexOf(u) >= 0 ? ", the owner's: burned" : ""),
+      return [key(u) + (money ? " " + (x === y ? x : x + " → " + y) : "") + (now.owner_uids.indexOf(u) >= 0 ? ", the owner's: burned" : ""),
               money ? alpha(a) : x, money ? alpha(b) : y];
     });
     $("all").hidden = now.raters.length <= SHORT + 1 && miners.length <= SHORT + 1;

@@ -184,11 +184,15 @@ def dec_family(b: Optional[bytes]) -> List[Tuple[float, bytes]]:
     if not b:
         return []
     n, p = compact(b)
+    if len(b) < p + 40 * n:
+        raise ValueError("a list cut short")
     return [(int.from_bytes(b[p + 40 * i:p + 40 * i + 8], "little") / float(2 ** 64 - 1), b[p + 40 * i + 8:p + 40 * i + 40])
             for i in range(n)]
 
 
 def dec_int(b: Optional[bytes], width: int) -> int:
+    if b and len(b) < width:                           # a number cut short would be read as a smaller one
+        raise ValueError("%d bytes where the chain stores %d" % (len(b), width))
     return int.from_bytes(b[:width], "little") if b else 0
 
 
@@ -204,6 +208,8 @@ def dec_name(b: Optional[bytes]) -> str:
     if not b:
         return ""
     n, p = compact(b)
+    if len(b) < p + n:
+        raise ValueError("a name cut short")
     return printable(b[p:p + n].decode("utf-8", "replace"), 40)
 
 
@@ -265,7 +271,7 @@ class Client:
         head = {"Content-Type": "application/json", "User-Agent": "subnetlint"}
         if self._proxied:
             with urllib.request.urlopen(urllib.request.Request(self.url, body, head), timeout=self.timeout) as r:
-                data = r.read()
+                data = self._read(r)
             self._reached = True
             return data
         con = getattr(self._local, "con", None)
@@ -276,7 +282,7 @@ class Client:
         try:
             con.request("POST", path, body, head)
             r = con.getresponse()
-            data = r.read()
+            data = self._read(r)
         except BaseException:
             con.close()
             self._local.con = None
@@ -288,6 +294,9 @@ class Client:
         self._reached = True
         return data
 
+    def _read(self, answer: Any) -> bytes:
+        return answer.read()
+
     def call(self, method: str, params: Optional[list] = None) -> Any:
         last: Optional[Exception] = None
         attempt = 0
@@ -298,8 +307,9 @@ class Client:
                 out = json.loads(self._post(json.dumps({"id": self._id, "jsonrpc": "2.0", "method": method,
                                                         "params": params or []}).encode()))
                 if out.get("error"):
-                    if out["error"].get("code") == 429 or "rate limit" in str(out["error"]).lower():
-                        raise OSError("rate limited by the node")          # retried below, with backoff
+                    text = str(out["error"]).lower()
+                    if out["error"].get("code") == 429 or "rate limit" in text or "timeout" in text:       # retried below, with backoff
+                        raise OSError("the node had no time for the request" if "timeout" in text else "rate limited by the node")
                     raise RpcError("%s: %s" % (method, out["error"]))
                 return out["result"]
             except RpcError:
