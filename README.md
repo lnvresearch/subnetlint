@@ -3,9 +3,10 @@
 **Before you change a setting or your weights on a real Bittensor subnet, see who will gain and who will lose. And see what is already
 wrong with it.** Read-only: no wallet, no keys, no TAO.
 
-### [Try it in your browser](https://lnvresearch.github.io/subnetlint/try/): pick one of 142 subnets, see what is wrong, change a setting
+### [Try it in your browser](https://lnvresearch.github.io/subnetlint/try/): pick a subnet, see what is wrong, change a setting
 
-[Every subnet on one page](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
+The page says of which day its data are; [once a day they are renewed](docs/ARCHITECTURE.md#new-data-for-the-page-every-day) if every check passes.
+[Every subnet on one page, 23 December 2026](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
 ## A real switch, forecast from the block before
 

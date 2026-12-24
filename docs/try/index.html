@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bittensor subnet check: what is wrong, and what a new setting would do</title>
-<meta name="description" content="Pick one of 142 Bittensor subnets. See what is wrong with it in plain words, then change a setting and see who earns more or less.">
+<meta name="description" content="Pick any Bittensor subnet. See what is wrong with it in plain words, then change a setting and see who earns more or less.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -23,10 +23,11 @@
   <div class="examples" id="examples" aria-label="Examples"></div>
 </header>
 
-<noscript><p class="card">This page calculates in your browser and needs JavaScript. <a href="../index.html">The overview of all subnets</a> works without it.</p></noscript>
+<noscript><p class="card">This page calculates in your browser and needs JavaScript. <a href="../index.html">The overview of all subnets on 23 December 2026</a> works without it.</p></noscript>
 <p class="card error" id="error" role="alert" hidden></p>
 
 <div id="content" hidden>
+<p class="card note" id="kept" role="status" hidden></p>
 <section class="card" aria-labelledby="headline">
   <p class="eyebrow"><span id="who"></span><span class="pill" id="worst"></span></p>
   <h2 id="headline"></h2>
@@ -76,8 +77,8 @@
     <p id="warn" hidden></p>
   </div>
   <p class="hint">A calculation, not a prediction: everybody is assumed to go on voting as before. <a href="#limits" id="tolimits">What this cannot know</a></p>
-  <p class="key" id="key"><span><i class="before"></i>today's settings</span><span><i class="after"></i>with the change</span>
-    <button type="button" class="link" id="reset">Back to today's settings</button></p>
+  <p class="key" id="key"><span><i class="before"></i>its own settings</span><span><i class="after"></i>with the change</span>
+    <button type="button" class="link" id="reset">Back to its own settings</button></p>
   <div class="lists" id="lists">
     <div><h3>Validators</h3><p class="hint" id="valpot"></p><ul class="rows" id="validators"></ul></div>
     <div><h3>Miners</h3><p class="hint" id="minpot"></p><ul class="rows" id="miners-list"></ul></div>
@@ -156,11 +157,11 @@
 <section class="card" aria-labelledby="limits">
   <h2 class="second" id="limits">What this cannot know</h2>
   <ul class="plainlist">
-    <li><b>Today.</b> This is the chain at one moment: <span id="when2"></span>. The subnet may have changed since.</li>
+    <li><b>Now.</b> This is the chain at one moment: <span id="when2"></span>. The subnet may have changed since.</li>
     <li><b>Why.</b> These are patterns in public data, not accusations. An owner or validator may have good reasons.</li>
     <li><b>How people react.</b> The preview assumes that whoever voted in the last epoch goes on casting the same votes, that the others stay
       silent, and that stake and miners stay the same. Votes still hidden by commit-reveal are not included.</li>
-    <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: the tool recomputed one epoch of all 142 subnets and was never off by
+    <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: in December 2026 the tool recomputed one epoch of all 142 subnets and was never off by
       more than the chain's smallest step (1/65535), and this page is tested to give the tool's numbers for every validator and miner.
       A switch to Yuma3 has been tested on three real cases, <a href="#checked">see above</a>. Another miners' share or kappa has not: owners rarely change them.</li>
     <li><b>Other settings.</b> The command line previews seven more, and new validator weights.
@@ -173,7 +174,7 @@
 
 <footer>
   <a href="https://github.com/lnvresearch/subnetlint">subnetlint on GitHub</a> (open source, MIT) ·
-  <a href="../index.html">All subnets on one page</a> ·
+  <a href="../index.html">All subnets on one page, on 23 December 2026</a> ·
   <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/METRICS.md">How each check works</a>
   <p>Everything is calculated in your browser. Nothing is sent anywhere, and there are no trackers.</p>
 </footer>

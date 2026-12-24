@@ -2,6 +2,9 @@
 
 The tolerance was fixed before the first comparison: every share within 1e-9 for every uid, which is 15,000 times finer than
 the smallest step the chain can store, and bonds equal as whole numbers.
+
+SUBNETLINT_SITE names another copy of docs/ to test, the one that tools/refresh.py has just built. Its data change every day, so
+what is only true for the data in the repository is left out there.
 """
 import glob
 import gzip
@@ -21,9 +24,13 @@ from subnetlint.sim.epoch import U16, next_epoch_block
 
 TOLERANCE = 1e-9
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
-PAGE = os.path.join(ROOT, "docs", "try")
+REFRESHED = os.environ.get("SUBNETLINT_SITE")
+PAGE = os.path.join(REFRESHED or os.path.join(ROOT, "docs"), "try")
 FILES = sorted(glob.glob(os.path.join(PAGE, "data", "[0-9]*.js")))
 NODE = shutil.which("node")
+FIXED = sorted(glob.glob(os.path.join(PAGE, "fixed", "[0-9]*.js")))
+if REFRESHED and (not FILES or not NODE):
+    raise RuntimeError("no page to test in %s, or no node to test it with" % REFRESHED)
 if not FILES:
     pytest.skip("the page is in the repository, not in the source package", allow_module_level=True)
 if not NODE and not os.environ.get("CI"):
@@ -59,7 +66,30 @@ def compare(js, py, where):
 
 def test_the_page_has_every_subnet_of_the_survey():
     index = webdemo.read(os.path.join(PAGE, "data", "index.js"))
-    assert len(FILES) == 142 and sorted(s[0] for s in index["subnets"]) == sorted(int(os.path.basename(f)[:-3]) for f in FILES)
+    assert len(FILES) == 142 if not REFRESHED else len(FILES) > 100
+    assert [s[0] for s in index["subnets"]] == sorted(int(os.path.basename(f)[:-3]) for f in FILES)
+    assert index["when"] == webdemo.when(index["time"]) and {webdemo.read(f)["block"] for f in FILES} == {index["block"]}
+
+
+def test_the_examples_stay_as_they_were():
+    """What the page, the README and the video say about them is true for this block. New data must never replace these files."""
+    index = webdemo.read(os.path.join(PAGE, "fixed", "index.js"))
+    assert (index["block"], index["when"], len(index["subnets"])) == (9785384, "23 December 2026, 12:31 UTC", 142)
+    with open(os.path.join(PAGE, "page.js"), encoding="utf-8") as fh:
+        shown = {int(n) for n in re.findall(r"\bsn: (\d+)", fh.read())}
+    assert shown == {int(os.path.basename(f)[:-3]) for f in FIXED} == {5, 40, 57, 60}
+    d = {n: webdemo.read(os.path.join(PAGE, "fixed", "%d.js" % n)) for n in shown}
+    assert {x["block"] for x in d.values()} == {9785384}
+    assert d[60]["findings"][0]["head"] == "Miners here compete for nothing." and d[60]["emission_split"][4] < 0.0005
+    assert d[57]["findings"][0]["code"] == "SL201" and "21 days" in d[57]["findings"][0]["head"]
+    assert d[40]["findings"][0]["head"].startswith("One miner takes")
+    top = max(range(d[5]["n"]), key=lambda u: d[5]["stake"].get(str(u), 0))
+    m = webdemo.unpack(d[5])
+    assert ["%.0f" % (100 * forecast(m, s, epochs=1).result.dividends[top]) for s in ((), [("yuma3", True)])] == ["75", "97"]
+    if not REFRESHED:
+        for f in FIXED:
+            with open(f, "rb") as a, open(os.path.join(PAGE, "data", os.path.basename(f)), "rb") as b:
+                assert a.read() == b.read()
 
 
 @pytest.mark.parametrize("part", range(6))
@@ -79,9 +109,19 @@ def test_same_results_as_python_on_every_subnet(part):
 
 def test_same_results_far_ahead_and_at_the_ends_of_the_slider():
     by = {int(os.path.basename(f)[:-3]): f for f in FILES}
-    jobs = [(by[n], s, e) for n, s, e in [
-        (60, (("yuma3", True),), 150), (5, (("yuma3", True),), 150), (44, (("yuma3", True),), 20), (106, (("yuma3", False),), 50), (2, (), 50),
-        (57, (("consensus_mode", "yuma"),), 20)] + [(n, (("kappa", k),), 2) for n in (1, 28, 65, 76, 104) for k in (0, 1, 65534, 65535)]]
+    if REFRESHED:                                   # these numbers may stand for other subnets by now, so take one of each kind
+        ps = {n: webdemo.unpack(webdemo.read(f)).params for n, f in by.items()}
+        nets = lambda *kind: [n for n in sorted(ps) if (ps[n].consensus_mode, ps[n].yuma3) == kind]  # noqa: E731
+        null = nets("null", False) + nets("null", True)
+        far = [(n, (("yuma3", True),), 150) for n in nets("yuma", False)[:3]] + [(n, (("yuma3", False),), 50) for n in nets("yuma", True)[:2]] + [
+            (n, (("consensus_mode", "yuma"),), 20) for n in null[:2]]
+        five = nets("yuma", False)[-3:] + nets("yuma", True)[-2:]
+    else:
+        far = [(60, (("yuma3", True),), 150), (5, (("yuma3", True),), 150), (44, (("yuma3", True),), 20), (106, (("yuma3", False),), 50), (2, (), 50),
+               (57, (("consensus_mode", "yuma"),), 20)]
+        five = [1, 28, 65, 76, 104]
+    jobs = [(by[n], s, e) for n, s, e in far + [(n, (("kappa", k),), 2) for n in five for k in (0, 1, 65534, 65535)]]
+    assert len(jobs) > 20
     for (f, settings, epochs), js in zip(jobs, javascript(jobs)):
         compare(js, forecast(webdemo.unpack(webdemo.read(f)), settings, epochs=epochs).result, (f, settings, epochs))
 
@@ -96,11 +136,12 @@ def test_same_split_of_the_emission_on_every_subnet():
                 assert abs(sum(changed.emission_split) - sum(m.emission_split)) < 1e-9 and min(changed.emission_split) >= 0
                 jobs.append((f, (), 1, {"split": m.emission_split, "miners": x}))
                 want.append(changed.emission_split)
-    assert len(jobs) > 5 * len(FILES)
+    assert len(jobs) > (4 if REFRESHED else 5) * len(FILES)
     for js, split in zip(javascript(jobs), want):
         assert np.abs(np.array(js["split"]) - split).max() <= TOLERANCE
 
 
+@pytest.mark.skipif(REFRESHED is not None, reason="says what the data in the repository cover")
 def test_every_variant_is_among_the_subnets():
     ps = [webdemo.unpack(webdemo.read(f)) for f in FILES]
     seen = {(m.params.consensus_mode, m.params.yuma3, m.params.liquid_alpha, bool(m.mechanisms)) for m in ps}
@@ -125,14 +166,14 @@ def test_the_javascript_matches_what_the_chain_stored(path, tmp_path):
 
 def test_every_finding_is_explained_and_no_text_is_broken():
     seen = set()
-    for f in FILES:
+    for f in FILES + FIXED:
         d = webdemo.read(f)
         assert d["findings"] and abs(sum(d["flows"].values()) - 1) < 1e-4
         for x in d["findings"]:
             seen.add(x["code"])
             for text in (x["head"], x["numbers"], x["fix"]):
                 assert text and text == text.strip() and text.endswith((".", "!")) and not re.search(r"  |\.\.|%[sd]|nan|None|\b0 validators|{", text), (d["netuid"], x)
-    assert len(seen) >= 16
+    assert len(seen) >= (10 if REFRESHED else 16)
 
 
 def test_the_page_is_self_contained_and_small():
@@ -141,4 +182,4 @@ def test_the_page_is_self_contained_and_small():
     loads = re.findall(r"(?:src|<link[^>]*href)=\"([^\"]+)\"", text) + re.findall(r"url\(([^)]+)\)|@import (.+)", text)
     assert set(loads) == {"data:,", "style.css", "yuma.js", "page.js"}
     assert not re.search(r"fetch\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML|document\.write|cookie|localStorage", text)
-    assert sum(os.path.getsize(n) for n in names + FILES + [os.path.join(PAGE, "data", "index.js")]) < 2_000_000
+    assert sum(os.path.getsize(n) for n in names + FILES + FIXED + [os.path.join(PAGE, x, "index.js") for x in ("data", "fixed")]) < 3_500_000

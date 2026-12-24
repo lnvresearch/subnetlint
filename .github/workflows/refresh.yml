@@ -1,0 +1,76 @@
+# Once a day: read every subnet from a public node, build the site with the new data, check it, and publish it.
+#
+# If anything fails, nothing is published: GitHub Pages goes on serving the last site that passed, and the page shows the date of its data.
+# Nothing is committed. The site travels from one job to the next as an artifact that is deleted after a day, so the history of the
+# repository does not grow. Needs Settings > Pages > Source: GitHub Actions. No secrets. After a change to the page itself, run it by hand.
+name: refresh
+on:
+  schedule:
+    - cron: "23 4 * * *"          # not on the hour, when GitHub starts most schedules late
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the result if all checks pass. Leave it off to try everything but that.
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'lnvresearch/subnetlint'        # copies of the repository leave the node alone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install numpy and pytest
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r tools/refresh-requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Fetch the list of what is published now
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 --retry 2 --retry-delay 20 --max-filesize 1000000 \
+            -o published.js "https://lnvresearch.github.io/subnetlint/try/data/index.js?run=$GITHUB_RUN_ID"
+      - name: Read all subnets and check them
+        run: python tools/refresh.py site --previous published.js
+      - name: Test the page with the new data
+        run: pytest -q -p no:cacheprovider tests/test_web.py
+        env:
+          SUBNETLINT_SITE: site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf        # v5.0.1
+        with:
+          path: site
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: source
+        name: Does GitHub Pages take the site from here?
+        run: |
+          from=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          if [ "$from" != workflow ]; then echo "::warning::Not published. Set Settings > Pages > Source to GitHub Actions; now it is '$from'."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: deploy
+        if: steps.source.outputs.from == 'workflow'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346        # v5.0.1

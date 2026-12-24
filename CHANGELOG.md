@@ -14,6 +14,9 @@
   a swing: 97% at the first, 75% again after 120. `forecast` now says so when a change switches between Yuma and Yuma3.
 * The page looks up to 150 payouts ahead instead of 50, says in words what was changed, why a validator's votes are not counted and how the
   score is made up, and shows the test on subnet 27.
+* The page can have new data every day: a workflow reads all subnets, checks the result and publishes it only if every check passes
+  ([how](docs/ARCHITECTURE.md#new-data-for-the-page-every-day)). The examples stay as they were on 23 December and say so. A link to a view holds the
+  block, so that newer numbers are not taken for the ones that were sent.
 * README and demo video open with the page, a real switch and what the chain recorded.
 
 ## 0.4.0 (2026-12-23)

@@ -6,8 +6,9 @@ var subnetlintIndex, subnetlintData;
 
 (function () {
   var REPO = "git+https://github.com/lnvresearch/subnetlint";
+  // The examples are subnets as they were on one day, kept in fixed/. What the texts say was true then and stays true there.
   var EXAMPLES = [
-    { text: "Miners compete for nothing", sn: 60 },
+    { text: "Miners compete for nothing", sn: 60, head: "Miners here compete for nothing." },
     { text: "Pay set by three-week-old votes", sn: 57 },
     { text: "One miner takes everything", sn: 40 },
     { text: "What a switch to Yuma3 does", sn: 5, set: { rule: "yuma3" } }
@@ -21,8 +22,10 @@ var subnetlintIndex, subnetlintData;
   var SHORT = 5;                                     // rows shown before "show all"
   var BIG = 0.05;                                    // a validator this large is mentioned when it drops out
 
-  var index = null, wanted = null, data = {}, loading = {}, now = null, subnet = null, runs = {}, queued = false, timer = 0, scan = 0;
-  var state = null, pending = null;                  // the settings on screen, and those of the subnet that is loading
+  // Two sets of data: the latest that passed the checks, and the kept day of the examples.
+  var LATEST = { dir: "data/", index: null, data: {}, loading: {} }, KEPT = { dir: "fixed/", index: null, data: {}, loading: {} };
+  var from = LATEST, reading = null, wanted = null, now = null, subnet = null, runs = {}, queued = false, timer = 0, scan = 0;
+  var state = null;                                  // the settings on screen
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -108,43 +111,61 @@ var subnetlintIndex, subnetlintData;
     s.onerror = function () { s.remove(); failed(); };
     document.body.appendChild(s);
   }
-  function fail(text) { $("error").textContent = text; $("error").hidden = false; }
-  function start(n, set, quiet) {
-    wanted = n;
-    pending = { set: set, quiet: quiet };
-    $("subnet").value = String(n);
-    if (data[n]) return show(data[n]);
-    if (loading[n]) return;
-    loading[n] = true;
-    load("data/" + n + ".js", function () { delete loading[n]; return data[n]; }, function () {
-      delete loading[n];
-      if (wanted !== n) return;
-      if (now) $("subnet").value = String(wanted = now.netuid);
-      fail("The data of subnet " + n + " did not load. Check the connection and pick it again.");
+  function fail(text) { $("error").textContent = text; $("error").hidden = !text; }
+  function has(set, n) { return set.index.subnets.some(function (s) { return s[0] === n; }) && (set === LATEST || EXAMPLES.some(function (e) { return e.sn === n; })); }
+  // ``more``: quiet (nobody has to be told), note (shown above the subnet), head (the finding the visitor was promised)
+  function start(set, n, wish, more) {
+    var go = { set: set, n: n, wish: wish, more: more || {} };
+    wanted = go;
+    if (set === LATEST) $("subnet").value = String(n);
+    if (set.data[n]) return show(set.data[n]);
+    if (set.loading[n]) return;
+    set.loading[n] = true;
+    // The number of the block makes a browser that has yesterday's file ask again.
+    load(set.dir + n + ".js?" + set.index.block, function () {
+      delete set.loading[n];
+      var d = set.data[n];
+      if (d && wanted.set === set && wanted.n === n) show(d);
+      return d;
+    }, function () {
+      delete set.loading[n];
+      if (wanted.set !== set || wanted.n !== n) return;
+      if (now) { wanted = { set: from, n: now.netuid, more: {} }; $("subnet").value = String(now.netuid); }
+      fail("The data of subnet " + n + " did not load, or were replaced a moment ago. Load the page again.");
     });
   }
-  subnetlintData = function (d) { data[d.netuid] = d; if (wanted === d.netuid) show(d); };
-  subnetlintIndex = function (x) { index = x; };
+  subnetlintData = function (d) { [LATEST, KEPT].forEach(function (x) { if (x.loading[d.netuid] && x.index.block === d.block) x.data[d.netuid] = d; }); };
+  subnetlintIndex = function (x) { reading = x; };
   function ready() {
-    var subnets = index.subnets, worst = subnets.slice().sort(function (a, b) { return a[2] - b[2] || a[0] - b[0]; });
+    var subnets = LATEST.index.subnets, worst = byScore(LATEST);
     function options(label, list) {
       var g = el("optgroup");
       g.label = label;
       list.forEach(function (s) { var o = el("option", "", s[0] + (s[1] ? "  " + s[1] : "") + "  (score " + s[2] + ")"); o.value = s[0]; g.appendChild(o); });
       return g;
     }
-    index.middle = worst[Math.floor(worst.length / 2)][2];
-    $("when").textContent = subnets.length + " subnets as they were on " + index.when;
-    $("when2").textContent = index.when + ", block " + index.block;
+    $("when").textContent = subnets.length + " subnets as they were on " + LATEST.index.when;
     fill($("subnet"), [options("All subnets", subnets), options("Lowest health scores", worst.slice(0, 12))]);
     $("subnet").disabled = false;
-    fill($("examples"), EXAMPLES.map(function (e) {
+    fill($("examples"), [el("span", "", "Examples, kept as they were on " + day(KEPT) + ":")].concat(EXAMPLES.map(function (e) {
       var b = el("button", "", e.text + " (" + e.sn + ")");
       b.type = "button";
-      b.onclick = function () { start(e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
+      b.onclick = function () { start(KEPT, e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
       return b;
-    }));
-    if (!fromAddress()) start(EXAMPLES[0].sn, undefined, true);
+    })));
+    var first = EXAMPLES[0];
+    if (!fromAddress()) start(has(LATEST, first.sn) ? LATEST : KEPT, first.sn, undefined, { quiet: true, head: first.head });
+  }
+  function day(set) { return set.index.when.split(",")[0]; }
+  function byScore(set) { return set.index.subnets.slice().sort(function (a, b) { return a[2] - b[2] || a[0] - b[0]; }); }
+  function kept(d, note) {                           // which day this is, when it is not the latest one
+    var p = $("kept"), link = el("button", "link", "See subnet " + d.netuid + " on " + LATEST.index.when), old = from === KEPT && LATEST.index.block !== d.block;
+    p.hidden = !old && !note;
+    p.textContent = old ? "An example: this is subnet " + d.netuid + " as it was on " + from.index.when + ". It does not change. " : note || "";
+    if (!old || !has(LATEST, d.netuid)) return;
+    link.type = "button";
+    link.onclick = function () { start(LATEST, d.netuid); };
+    p.appendChild(link);
   }
 
   /* ---- the address holds the subnet and the settings, so that a view can be passed on ---- */
@@ -152,15 +173,20 @@ var subnetlintIndex, subnetlintData;
     var q = {};
     location.hash.slice(1).split("&").forEach(function (x) { var i = x.indexOf("="); if (i > 0) q[x.slice(0, i)] = x.slice(i + 1); });
     function share(x) { var v = Number(x); return x && v >= 0 && v <= 1 ? Math.round(v * 100) / 100 : null; }
-    var n = Number(q.subnet), e = Number(q.epochs);
-    if (!index.subnets.some(function (s) { return s[0] === n; })) return false;
-    start(n, { rule: Object.keys(RULES).indexOf(q.rules) >= 0 ? q.rules : null, kappa: share(q.kappa), miners: share(q.miners),
-               epochs: e >= 1 && e <= FAR ? Math.round(e) : 1 }, true);
+    var n = Number(q.subnet), e = Number(q.epochs), block = Number(q.block), old = block === KEPT.index.block && has(KEPT, n), note = "";
+    if (!q.subnet) return false;
+    if (!old && !has(LATEST, n)) {
+      fail("There is no subnet " + (n > 0 ? n + " " : "of that number ") + "in the data of " + LATEST.index.when + ". It may have been removed from the network.");
+      return false;
+    }
+    if (!old && block && block !== LATEST.index.block) note = "The link was made with other data (block " + count(block) + "). This is subnet " + n + " as it was on " + LATEST.index.when + ", so the numbers can differ.";
+    start(old ? KEPT : LATEST, n, { rule: Object.keys(RULES).indexOf(q.rules) >= 0 ? q.rules : null, kappa: share(q.kappa), miners: share(q.miners),
+               epochs: e >= 1 && e <= FAR ? Math.round(e) : 1 }, { quiet: true, note: note });
     return true;
   }
   function toAddress(isNew) {
     var h = "#subnet=" + now.netuid + "&rules=" + rule() + (state.miners === null ? "" : "&miners=" + state.miners) +
-      (state.kappa === null ? "" : "&kappa=" + state.kappa) + (state.epochs === 1 ? "" : "&epochs=" + state.epochs);
+      (state.kappa === null ? "" : "&kappa=" + state.kappa) + (state.epochs === 1 ? "" : "&epochs=" + state.epochs) + "&block=" + now.block;
     if (h === location.hash) return;
     try { if (isNew) history.pushState(null, "", h); else history.replaceState(null, "", h); } catch (e) { /* some browsers refuse this for a file from disk */ }
   }
@@ -169,14 +195,18 @@ var subnetlintIndex, subnetlintData;
   function pill(node, severity, more) { node.className = "pill " + severity; node.textContent = SEVERITY[severity] + (more || ""); return node; }
   function toFix(node, text) { node.textContent = ""; node.appendChild(el("b", "", "What to change: ")); node.appendChild(document.createTextNode(text)); return node; }
   function show(d) {
-    var given = pending, first = d.findings[0], split = d.emission_split;
-    now = d; subnet = Yuma.load(d); runs = {}; pending = null;
+    var given = wanted, first = d.findings[0], split = d.emission_split, index = given.set.index;
+    if (given.more.head && given.more.head !== first.head && given.set === LATEST) return start(KEPT, d.netuid, given.wish, { quiet: true });
+    from = given.set; now = d; subnet = Yuma.load(d); runs = {};
+    $("subnet").value = String(d.netuid);
     d.raters.sort(function (a, b) { return subnet.stake[b] - subnet.stake[a] || a - b; });
-    state = fresh(given.set);
+    state = fresh(given.wish);
     // Where the owner keeps most of the miners' share back, open with the default share, so that there is something to see at once.
-    if (!given.set && split[4] < DEFAULT.miners / 2 && pots(split).all >= 1 && mostForMiners() >= DEFAULT.miners) state.miners = DEFAULT.miners;
+    if (!given.wish && split[4] < DEFAULT.miners / 2 && pots(split).all >= 1 && mostForMiners() >= DEFAULT.miners) state.miners = DEFAULT.miners;
     tidy();
-    $("error").hidden = true;
+    if (!given.more.quiet) fail("");
+    kept(d, given.more.note);
+    $("when2").textContent = index.when + ", block " + index.block;
     $("content").hidden = false;
     document.title = title(d) + ": what is wrong, and what a new setting would do";
     $("who").textContent = title(d);
@@ -187,7 +217,7 @@ var subnetlintIndex, subnetlintData;
     flow(d);
     list(d);
     ruleButtons();
-    calculate(!given.quiet);
+    calculate(!given.more.quiet);
     kappaRange();
   }
   function flow(d) {
@@ -212,9 +242,9 @@ var subnetlintIndex, subnetlintData;
     }));
   }
   function list(d) {
-    var rest = d.findings.slice(1), shown = state.more ? rest : rest.filter(function (f) { return f.severity !== "info"; });
+    var worst = byScore(from), rest = d.findings.slice(1), shown = state.more ? rest : rest.filter(function (f) { return f.severity !== "info"; });
     $("morehead").textContent = (rest.length ? "Also found" : "Nothing else found") + "";
-    $("score").textContent = "Health score " + d.score + " of 100: each kind of finding costs 12 points if its severity is high, 5 if medium, 2 if low. Half of all subnets score " + index.middle + " or less.";
+    $("score").textContent = "Health score " + d.score + " of 100: each kind of finding costs 12 points if its severity is high, 5 if medium, 2 if low. Half of all subnets score " + worst[Math.floor(worst.length / 2)][2] + " or less.";
     fill($("findings"), shown.map(function (f) {
       var li = el("li");
       li.appendChild(pill(el("span"), f.severity));
@@ -233,7 +263,7 @@ var subnetlintIndex, subnetlintData;
   function ruleButtons() {
     var ids = now.params.consensus_mode === "null" ? ["null", "yuma", "yuma3"] : ["yuma", "yuma3"];
     fill($("rules"), ids.map(function (id) {
-      var l = el("label"), i = el("input"), s = el("span", "", RULES[id] + (id === today() ? " (today)" : ""));
+      var l = el("label"), i = el("input"), s = el("span", "", RULES[id] + (id === today() ? " (as set)" : ""));
       i.type = "radio"; i.name = "rules"; i.value = id;
       i.onchange = function () { state.rule = id; tidy(); soon(); };
       l.appendChild(i); l.appendChild(s);
@@ -251,13 +281,13 @@ var subnetlintIndex, subnetlintData;
       (today() === "null" && !off ? " Under Null only one validator needs to vote. After a switch more would, but nobody knows how." :
         today() === "yuma" && rule() === "yuma3" ? " What was built up under Yuma already contains the stake and now counts it twice, until it has faded." : "");
     $("miners").max = mostForMiners();
-    slider("miners", part, aside(part) + (state.miners === null ? " (today)" : " (today " + aside(now.emission_split[4]) + ")"));
-    slider("kappa", kappa, Math.round(100 * kappa) + "%" + (state.kappa === null ? " (today)" : " (today " + Math.round(100 * p.kappa / Yuma.U16) + "%)"));
+    slider("miners", part, aside(part) + (state.miners === null ? " (as set)" : " (set: " + aside(now.emission_split[4]) + ")"));
+    slider("kappa", kappa, Math.round(100 * kappa) + "%" + (state.kappa === null ? " (as set)" : " (set: " + Math.round(100 * p.kappa / Yuma.U16) + "%)"));
     $("kappa").disabled = off;
     var blocks = Yuma.nextEpochBlock(subnet) - subnet.block + (state.epochs - 1) * p.tempo;
     slider("epochs", state.epochs, state.epochs === 1 ? "the next payout" : state.epochs + " payouts");
     $("epochshint").textContent = "About " + duration(blocks) + " after the snapshot. There is a payout every " + duration(p.tempo) + " (an epoch).";
-    each($("examples").children, function (b, i) { b.setAttribute("aria-pressed", String(EXAMPLES[i].sn === now.netuid)); });
+    each($("examples").querySelectorAll("button"), function (b, i) { b.setAttribute("aria-pressed", String(EXAMPLES[i].sn === now.netuid && now.block === KEPT.index.block)); });
   }
 
   /* Between which values does kappa make no difference here? Tried out step by step, a few at a time. */
@@ -317,7 +347,7 @@ var subnetlintIndex, subnetlintData;
     var out = { big: "", more: [], warn: [], who: null }, dead = unpaid(base, next), gone = state.epochs > 1 ? silent(set, state.epochs) : "";
     var byStake = " The chain then pays validators by their stake and miners nothing. This calculation does not cover that.";
     if (gone) out.warn.push("Careful: " + gone + ". The calculation assumes that it does not vote again, and by then it no longer counts.");
-    if (!set.length) { out.big = "These are today's settings."; out.more.push("Move a control to see who would earn more or less."); return out; }
+    if (!set.length) { out.big = "These are its own settings."; out.more.push("Move a control to see who would earn more or less."); return out; }
     if (dead.length && dead[0].part === 1) { out.big = cap(when) + ", nobody would get a share: " + dead[0].why + "."; out.more.push(byStake.trim()); return out; }
     dead.forEach(function (x) { out.warn.push("In the contest with " + rough(x.part) + " of the pay, " + x.why + "." + byStake); });
 
@@ -338,7 +368,7 @@ var subnetlintIndex, subnetlintData;
     var shares = miners.some(function (u) { return exact(base.incentive[u]) !== exact(next.incentive[u]); });
     if (v[0] === null && m[0] === null && !pot && !shares) {
       out.big = "No difference " + when + ".";
-      out.more.push("Every validator and every miner gets the same as with today's settings.");
+      out.more.push("Every validator and every miner gets the same as with its own settings.");
       return out;
     }
     var fromMiners = size(m[0], ma, mb), fromVals = size(v[0], va, vb) * (money ? then.validators : 1);
@@ -446,7 +476,7 @@ var subnetlintIndex, subnetlintData;
 
     var at = " --netuid " + now.netuid + " --block " + now.block, uvx = "uvx --from " + REPO + " subnetlint ";
     $("cmdscan").textContent = uvx + "scan" + at;
-    $("cmdlabel").textContent = set.length ? "What your change would do" : "What the next payouts bring with today's settings";
+    $("cmdlabel").textContent = set.length ? "What your change would do" : "What the next payouts bring with its own settings";
     $("cmdforecast").textContent = uvx + "forecast" + at + set.map(function (c) { return " --set " + c[0] + "=" + c[2]; }).join("") + (state.epochs > 1 ? " --epochs " + state.epochs : "");
     toAddress(isNew);
   }
@@ -463,7 +493,7 @@ var subnetlintIndex, subnetlintData;
     else done(false);
   }
 
-  $("subnet").onchange = function () { start(Number(this.value)); };
+  $("subnet").onchange = function () { start(LATEST, Number(this.value)); };
   $("miners").oninput = function () { state.miners = Number(this.value); tidy(); soon(); };
   $("kappa").oninput = function () { state.kappa = Number(this.value); tidy(); soon(); };
   $("epochs").oninput = function () { state.epochs = Number(this.value); soon(); };
@@ -474,7 +504,7 @@ var subnetlintIndex, subnetlintData;
   each(document.querySelectorAll('a[href="#checked"]'), function (a) { a.onclick = function (e) { e.preventDefault(); $("checked").scrollIntoView(); }; });
   $("tolimits").onclick = function (e) { e.preventDefault(); $("limits").scrollIntoView(); };
   $("link").onclick = function () { copied(this, location.href); };
-  window.addEventListener("hashchange", function () { if (index && !fromAddress() && now) toAddress(); });
+  window.addEventListener("hashchange", function () { if (LATEST.index && KEPT.index && !fromAddress() && now) toAddress(); });
   each(document.querySelectorAll("[data-copy]"), function (b) {
     b.onclick = function () {
       var code = $(b.getAttribute("data-copy")), range = document.createRange();
@@ -483,5 +513,8 @@ var subnetlintIndex, subnetlintData;
       copied(b, code.textContent);
     };
   });
-  load("data/index.js", function () { if (index) ready(); return index; }, function () { fail("The list of subnets did not load. Check the connection and load the page again."); });
+  [LATEST, KEPT].forEach(function (x) {              // scripts run in any order, but each one's onload follows it at once
+    load(x.dir + "index.js", function () { x.index = reading; reading = null; if (LATEST.index && KEPT.index) ready(); return x.index; },
+      function () { fail("The list of subnets did not load. Check the connection and load the page again."); });
+  });
 })();

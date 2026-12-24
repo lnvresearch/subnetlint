@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Write the data of the browser page docs/try/ from saved snapshots.
 
-    subnetlint survey --block 9785384 --snapshots snaps/ && python tools/webdemo.py snaps/
+    subnetlint survey --block 9785384 --save-dir snaps/ && python tools/webdemo.py snaps/ --time 1798029060
+    python tools/webdemo.py snaps/ --time 1798029060 --only 5,40,57,60 -o docs/try/fixed       # the examples, which stay as they are
+
+tools/refresh.py does the same every day with new data, for the published page only.
 
 One small file per subnet: what the epoch calculation needs, as recorded, and what ``subnetlint scan`` found, in plain words.
 ``pack`` leaves out what the calculation never reads (weights without a vote, stake that does not count); ``unpack`` turns a
@@ -15,7 +18,8 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
@@ -286,6 +290,10 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
     if code == "SL601":
         return ("%s far less than %s stake suggests." % (("One validator earns", "its") if k == 1 else ("%d validators earn" % k, "their")),
                 "Uid %s: less than a quarter of the pay that goes with the stake." % ", ".join(map(str, f.uids)), "Compare its votes with those of the majority.")
+    if code == "SL701":
+        days = int(m.age().max()) // 7200
+        return ("Nobody votes here%s." % (" yet" if days < 30 else ""), "No validator that may vote has set any weights, so there is nothing to pay miners by. The subnet's first uid registered %s ago." % (
+            _days(int(m.age().max()))), "Owner: get a validator to vote. Miners: there is nothing to earn before that.")
     if code == "SL702":
         return ("The miners' pay is split over %d separate contests." % len(d.get("split", [])), "Their shares: %s." % ", ".join(_pct(x) for x in d.get("split", [])),
                 "For information. Validators have to vote in each one that pays.")
@@ -340,29 +348,51 @@ def same_results(a: Metagraph, b: Metagraph) -> None:
                 raise SystemExit("subnet %d: the reduced data gives other results (%g) with %s" % (a.netuid, worst, change))
 
 
+def when(seconds: float) -> str:
+    """The moment of a block as the page shows it, "23 December 2026, 12:31 UTC". Without strftime's names, which follow the locale."""
+    t = time.gmtime(seconds)
+    month = ("January February March April May June July August September October November December").split()[t.tm_mon - 1]
+    return "%d %s %d, %02d:%02d UTC" % (t.tm_mday, month, t.tm_year, t.tm_hour, t.tm_min)
+
+
+def write(ms: Iterable[Metagraph], seconds: float, out: str, only: Optional[List[int]] = None) -> Dict[str, Any]:
+    """The page's files for these subnets, all of one block. ``seconds`` is the time of that block. Returns the index."""
+    index: List[List[Any]] = []
+    found: Dict[str, int] = {}
+    block = None
+    os.makedirs(out, exist_ok=True)
+    for m in ms:
+        if block not in (None, m.block):
+            raise SystemExit("need snapshots, all of one block")
+        block, rep = m.block, lint(m)
+        if only is None or m.netuid in only:
+            d = pack(m)
+            same_results(m, unpack(d))
+            d.update(score=rep.score, flows=flows(m), findings=findings(rep, forecast(m).result.active_stake))
+            with open(os.path.join(out, "%d.js" % m.netuid), "w", encoding="ascii") as fh:
+                fh.write("subnetlintData(%s);\n" % dump(d))
+        voters = int(np.any([x.weights.any(axis=1) for x in m.mechanisms or [m]], axis=0).sum())
+        index.append([m.netuid, m.name, rep.score, m.n, voters])
+        for kind in sorted({"%s %s" % (f.code, f.severity) for f in rep.findings}):
+            found[kind] = found.get(kind, 0) + 1
+    whole = {"block": block, "time": int(seconds), "when": when(seconds), "found": found, "subnets": index}
+    with open(os.path.join(out, "index.js"), "w", encoding="ascii") as fh:
+        fh.write("subnetlintIndex(%s);\n" % dump(whole))
+    return whole
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("snapshots", help="directory with one snapshot per subnet, all at the same block")
-    ap.add_argument("--when", default="", help="the date of that block, as the page shows it")
+    ap.add_argument("--time", type=int, required=True, help="when that block was made, in seconds since 1970 (the chain's Timestamp.Now)")
+    ap.add_argument("--only", help="write the files of these subnets only, separated by commas; the index still counts all of them")
     ap.add_argument("-o", "--out", default=OUT)
     a = ap.parse_args(argv)
-    ms = sorted(map(load_snapshot, glob.glob(os.path.join(a.snapshots, "*.json.gz"))), key=lambda m: m.netuid)
-    if not ms or len({m.block for m in ms}) != 1:
-        raise SystemExit("need snapshots, all of one block")
-    index: List[List[Any]] = []
-    found: Dict[str, int] = {}
-    for m in ms:
-        rep, d = lint(m), pack(m)
-        same_results(m, unpack(d))
-        d.update(score=rep.score, flows=flows(m), findings=findings(rep, forecast(m).result.active_stake))
-        with open(os.path.join(a.out, "%d.js" % m.netuid), "w", encoding="ascii") as fh:
-            fh.write("subnetlintData(%s);\n" % dump(d))
-        index.append([m.netuid, m.name, rep.score])
-        for kind in sorted({"%s %s" % (f.code, f.severity) for f in rep.findings}):
-            found[kind] = found.get(kind, 0) + 1
-    with open(os.path.join(a.out, "index.js"), "w", encoding="ascii") as fh:
-        fh.write("subnetlintIndex(%s);\n" % dump({"block": ms[0].block, "when": a.when, "found": found, "subnets": index}))
-    print("%d subnets written" % len(ms))
+    files = {int(re.sub(r"\D", "", os.path.basename(f))): f for f in glob.glob(os.path.join(a.snapshots, "*.json.gz"))}
+    if not files:
+        raise SystemExit("no snapshots in %s" % a.snapshots)
+    write((load_snapshot(files[n]) for n in sorted(files)), a.time, a.out, [int(x) for x in a.only.split(",")] if a.only else None)
+    print("%d subnets read" % len(files))
     return 0
 
 

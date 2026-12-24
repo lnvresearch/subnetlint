@@ -19,6 +19,7 @@
 
  tools/crosscheck.py: imports none of the above; recomputes a survey's main figures from the runtime's own calls
  tools/webdemo.py: snapshots -> docs/try/data/, one file per subnet; docs/try/yuma.js repeats sim/epoch.py for the settings that page has
+ tools/refresh.py: public node -> a copy of docs/ with new data, once a day, see "New data for the page every day"
 ```
 
 ## Design choices
@@ -48,6 +49,32 @@ set nothing); files store only non-zero entries.
 
 **Rules are small pure functions** `check(metagraph, config) -> (findings, metrics)`. Adding a rule means adding a
 function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no entry in `docs/METRICS.md`.
+
+## New data for the page every day
+
+The files in `docs/try/data/` are of 23 December 2026 and stay that way. The published page gets newer ones from
+[a workflow](../.github/workflows/refresh.yml) that runs once a day:
+
+1. `tools/refresh.py` reads every subnet at one finalized block from a public node, one request at a time with a pause after each (about
+   1,100 requests), and builds a copy of `docs/` with the new data. A request is tried four times, and after 20 waits or 40 minutes in all the
+   program gives up until the next day.
+2. It refuses to build the site if the block is not newer than the published one, or its time and the computer's clock are more than 30
+   minutes apart; if the number of subnets is not the one the chain counts, or a subnet has gone that the chain still has, or more than 5
+   have gone or 12 have come at once; if uids, voting validators or bytes are far from the day before; or if four to six subnets, others every day,
+   read again from a second node with the command line, do not give the page's findings and numbers.
+3. `tests/test_web.py` runs on that copy: the page has to calculate what the Python code calculates, on every subnet.
+4. Only then a second job publishes the copy to GitHub Pages. If anything fails, that job does not start, and the last site stays, with
+   the date of its data on it.
+
+Nothing is committed, so the repository does not grow: the copy is an artifact that GitHub deletes after a day. The job that reads the chain
+may only read this repository, and the one that publishes may only publish. There are no secrets, and actions and packages are fixed to a
+commit or a hash.
+
+The examples on the page, those of the README and the video show 23 December. The page takes its examples from `docs/try/fixed/`, which the
+refresh copies unchanged and a test compares with what is said about them. [The overview of all subnets](https://lnvresearch.github.io/subnetlint/)
+is of that day too.
+
+What these checks cannot see: a node that gives plausible but wrong values for subnets that are not read twice that day.
 
 ## Chain data used
 
