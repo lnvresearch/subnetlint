@@ -13,8 +13,8 @@ var subnetlintIndex, subnetlintData;
     { text: "What a switch to Yuma3 does", sn: 5, set: { rule: "yuma3" } }
   ];
   var RULES = { "null": "Null", yuma: "Yuma", yuma3: "Yuma3" };
-  var SEVERITY = { high: "High", medium: "Medium", low: "Low", info: "For information" };
-  var FLOWS = [["miners", "Miners"], ["validators", "Validators and stakers"], ["owner", "Subnet owner"], ["burned", "Burned or recycled"],
+  var SEVERITY = { high: "High", medium: "Medium", low: "Low", info: "Info" };
+  var FLOWS = [["miners", "Reaches miners"], ["validators", "Validators and stakers"], ["owner", "Subnet owner"], ["burned", "Burned or recycled"],
                ["elsewhere", "Other subnets (gamma)"], ["unearned", "Miners' share that no miner has earned"]];
   var DEFAULT = { miners: 0.41, validators: 0.41, owner: 0.18 };
   var FAR = 150;                                     // the end of the look-ahead slider
@@ -81,7 +81,7 @@ var subnetlintIndex, subnetlintData;
   }
   function changed() {                               // the change in words, as an introduction to its effect
     var out = [];
-    if (state.miners !== null) out.push("the miners' share at " + aside(state.miners) + " instead of " + aside(now.emission_split[4]));
+    if (state.miners !== null) out.push("the share set aside for miners at " + aside(state.miners) + " instead of " + aside(now.emission_split[4]));
     if (rule() !== today()) out.push(RULES[rule()] + " instead of " + RULES[today()]);
     if (state.kappa !== null && rule() !== "null") out.push("kappa at " + Math.round(100 * state.kappa) + "% instead of " + Math.round(100 * now.params.kappa / Yuma.U16) + "%");
     return out.length ? "With " + out.join(", and ") + ":" : "";
@@ -141,7 +141,7 @@ var subnetlintIndex, subnetlintData;
     fill($("examples"), EXAMPLES.map(function (e) {
       var b = el("button", "", e.text + " (" + e.sn + ")");
       b.type = "button";
-      b.onclick = function () { start(e.sn, e.set); };
+      b.onclick = function () { start(e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
       return b;
     }));
     if (!fromAddress()) start(EXAMPLES[0].sn, undefined, true);
@@ -387,7 +387,7 @@ var subnetlintIndex, subnetlintData;
       shown = uids.filter(function (u) { return keep.indexOf(u) >= 0; });
       rest = uids.filter(function (u) { return keep.indexOf(u) < 0; });
     }
-    items = shown.map(function (u) { return { name: "uid " + u, a: a(u), b: b(u), text: show(u, a(u), b(u)) }; });
+    items = shown.map(function (u) { return { name: "uid " + u, burn: extra === undefined && now.owner_uids.indexOf(u) >= 0, a: a(u), b: b(u), text: show(u, a(u), b(u)) }; });
     function sum(name, f, g) { items.push({ name: name, a: f, b: g, text: show(null, f, g) }); }
     if (rest.length) sum(many(rest.length, "other"), total(rest.map(a)), total(rest.map(b)));
     if (extra && (extra[1] >= 0.00005 || extra[2] >= 0.00005)) sum(extra[0], extra[1], extra[2]);
@@ -397,7 +397,7 @@ var subnetlintIndex, subnetlintData;
       name.appendChild(el("small", "", x.text[0]));
       line.appendChild(name);
       line.appendChild(el("span", "val", same ? x.text[2] : x.text[1] + " → " + x.text[2]));
-      [["before", x.a], ["after", x.b]].forEach(function (y) { var i = el("div", "bar " + y[0]); i.style.width = 100 * y[1] / top + "%"; bars.appendChild(i); });
+      [["before", x.a], ["after", x.b]].forEach(function (y) { var i = el("div", "bar " + y[0]); if (x.burn) i.className += " f-burned"; i.style.width = 100 * y[1] / top + "%"; bars.appendChild(i); });
       li.appendChild(line); li.appendChild(bars);
       return li;
     }));
@@ -426,7 +426,8 @@ var subnetlintIndex, subnetlintData;
 
     function pot(a, b) { return count(a) === count(b) ? count(a) : count(a) + " → " + count(b); }
     $("valpot").textContent = "Share of " + (money ? "about " + pot(before.validators, then.validators) + " alpha a day for validators and their stakers" : "the validators' pay");
-    $("minpot").textContent = (money ? "Alpha a day, out of about " + pot(before.miners, then.miners) + " for all miners" : "Share of the miners' score") +
+    var burnt = total(now.owner_uids.map(function (u) { return next.incentive[u] || 0; })) * then.miners;
+    $("minpot").textContent = (money ? "Alpha a day, out of about " + pot(before.miners, then.miners) + " set aside for miners" + (burnt >= 0.5 ? "; " + count(burnt) + " of that goes to the owner's uid and is burned" : "") : "Share of the miners' score") +
       (now.mechanisms.length > 1 ? ", all contests together" : "");
     var held = total(now.raters.map(function (u) { return subnet.stake[u]; })) || 1;
     var others = [base, next].map(function (r) { return Math.max(0, total(r.dividends) - total(now.raters.map(function (u) { return r.dividends[u]; }))); });

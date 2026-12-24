@@ -213,7 +213,7 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
                 "They hold more than half of the validator stake; the largest has %s.%s" % (_pct(top), alone), fix)
     if code == "SL102":
         first = float(earned[uid] / earned.sum())
-        return (_cap("One miner takes %s of what all miners get." % _pct(d["top1_share"])) if d["top1_share"] > 0.25 else
+        return (("One miner has %s of the miners' score." if not paid else "One miner takes %s of what all miners get.") % _pct(d["top1_share"]) if d["top1_share"] > 0.25 else
                 "Only %s." % _many(earning, "miner earns anything", "miners earn anything"),
                 "Uid %d is the largest, and %s of %s miners %s a share above zero.%s%s" % (
                     uid, _n(d["earners"]), _n(len(miners)), "has" if d["earners"] == 1 else "have",
