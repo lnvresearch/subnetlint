@@ -390,6 +390,8 @@ var subnetlintIndex, subnetlintData;
       var t = pair(ma(u), mb(u));
       return "Miner " + u + " goes " + (mb(u) > ma(u) ? "up" : "down") + " from " + t[0] + " to " + t[1] + " of the miners' score.";
     }
+    // One number does not say who pays for another miners' share, so the assumption is named beside the result.
+    var same = "Validators: no change" + (state.miners === null ? "." : state.miners > now.emission_split[4] ? ", if it comes out of the burned part." : ", if what miners lose is burned.");
     var pot = count(before.validators) !== count(then.validators) ? "All validators and their stakers share " + count(then.validators) + " alpha a day instead of " + count(before.validators) + "." : "";
     var shares = miners.some(function (u) { return exact(base.incentive[u]) !== exact(next.incentive[u]); });
     if (v[0] === null && m[0] === null && !pot && !shares) {
@@ -403,7 +405,7 @@ var subnetlintIndex, subnetlintData;
       out.who = { what: "incentive", uid: m[0], unit: money ? then.miners : 0 };
       if (m[1] !== null) out.more.push(miner(m[1]));
       else if (real.length > 1 && money) { var second = biggest(real.filter(function (u) { return u !== m[0]; }), ma, mb, mb(m[0]) > ma(m[0]) ? 1 : -1, mtext); if (second !== null) out.more.push(miner(second)); }
-      out.more.push(pot || (v[0] === null ? "Validators: no change." : validator(v[0])));
+      out.more.push(pot || (v[0] === null ? same : validator(v[0])));
     } else if (v[0] !== null) {
       out.big = validator(v[0]);
       out.who = { what: "dividends", uid: v[0], unit: 0 };

@@ -1,7 +1,7 @@
    0.0  A real subnet, 23 December 2026: / its miners compete for nothing.
    5.5  They get 0% of the new tokens. / The usual share is 41%.
   10.7  What if the owner gave them / 41% again? Move the slider.
-  16.9  Miner 15 would get 1,137 tokens a day / instead of 0. Validators lose nothing.
+  16.9  Miner 15 would then get / 1,137 tokens a day instead of 0.
   22.9  Another subnet, another setting: / what does a switch to Yuma3 do?
   25.5  The largest validator jumps / from 75% to 97% of validator pay.
   31.6  The other validators lose. / A week later it is over.

@@ -5,7 +5,7 @@ wrong with it.** Read-only: no wallet, no keys, no TAO.
 
 ### [Try it in your browser](https://lnvresearch.github.io/subnetlint/try/): pick a subnet, see what is wrong, change a setting
 
-The page says of which day its data are; [once a day they are renewed](docs/ARCHITECTURE.md#new-data-for-the-page-every-day) if every check passes.
+The page says of which day its data are. [How they are renewed](docs/ARCHITECTURE.md#new-data-for-the-page-every-day), and what is checked before.
 [Every subnet on one page, 23 December 2026](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds, data of 23 December 2026) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
 ## A real switch, forecast from the block before
