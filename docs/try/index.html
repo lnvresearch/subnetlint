@@ -14,6 +14,7 @@
 <header>
   <div class="brand"><h1>subnetlint: Bittensor subnet check</h1><a href="https://github.com/lnvresearch/subnetlint">Open source, on GitHub</a></div>
   <p class="lede">Pick a subnet. See <b>what is wrong with it</b>, then change a setting and see <b>who would earn more or less</b>.</p>
+  <p class="proof">Tested on real switches: on subnet 27 the forecast gave the largest validator <b>78.31%</b> of the pay, and the chain recorded <b>78.32%</b>. Two of three such tests came out right. <a href="#checked">See them</a></p>
   <div class="pick">
     <label for="subnet">Subnet</label>
     <select id="subnet" disabled><option>Loading</option></select>
@@ -39,6 +40,7 @@
   </figure>
   <h3 id="morehead"></h3>
   <ul class="findings" id="findings"></ul>
+  <p class="hint" id="score"></p>
   <button type="button" class="link" id="more" hidden></button>
 </section>
 
@@ -62,11 +64,12 @@
     </div>
     <div>
       <label for="epochs">Look ahead: <output id="epochsout" for="epochs"></output></label>
-      <input type="range" id="epochs" min="1" max="50" step="1">
+      <input type="range" id="epochs" min="1" max="150" step="1">
       <p class="hint" id="epochshint"></p>
     </div>
   </div>
   <div class="answer" aria-live="polite">
+    <p class="hint" id="change"></p>
     <p class="big" id="answer"></p>
     <p id="answer2"></p>
     <p id="answer3"></p>
@@ -80,6 +83,62 @@
     <div><h3>Miners</h3><p class="hint" id="minpot"></p><ul class="rows" id="miners-list"></ul></div>
   </div>
   <button type="button" class="link" id="all"></button> <button type="button" class="link" id="link">Copy a link to this view</button>
+</section>
+
+<section class="card" aria-labelledby="checked">
+  <h2 class="second" id="checked">Does it come true? A real switch, checked</h2>
+  <p>On 19 November 2026 subnet 27 switched from Yuma to Yuma3. We gave the tool the subnet as it was one block earlier.
+    It says that the largest validator jumps from 47% to <b>78.31%</b> of the validators' pay. The chain recorded <b>78.32%</b>.</p>
+  <figure class="chart">
+    <figcaption>Share of the validators' pay that this validator (uid 112) got</figcaption>
+    <ul class="legend"><li><i class="k-line"></i>forecast, from the block before the switch</li><li><i class="k-dot"></i>what the chain recorded</li><li><i class="k-same"></i>share before the switch</li></ul>
+<!-- chart -->
+<svg viewBox="0 0 640 250" role="img" aria-label="Share of the validators' pay that validator 112 got after the switch, as forecast and as recorded. The table below has the numbers.">
+<line class="grid" x1="52" x2="628" y1="214.0" y2="214.0"/><text x="44" y="218.0" text-anchor="end">40%</text>
+<line class="grid" x1="52" x2="628" y1="164.0" y2="164.0"/><text x="44" y="168.0" text-anchor="end">50%</text>
+<line class="grid" x1="52" x2="628" y1="114.0" y2="114.0"/><text x="44" y="118.0" text-anchor="end">60%</text>
+<line class="grid" x1="52" x2="628" y1="64.0" y2="64.0"/><text x="44" y="68.0" text-anchor="end">70%</text>
+<line class="grid" x1="52" x2="628" y1="14.0" y2="14.0"/><text x="44" y="18.0" text-anchor="end">80%</text>
+<text x="52.0" y="238" text-anchor="middle">switch</text>
+<text x="196.0" y="238" text-anchor="middle">12 h</text>
+<text x="340.0" y="238" text-anchor="middle">24 h</text>
+<text x="484.0" y="238" text-anchor="middle">36 h</text>
+<text x="628.0" y="238" text-anchor="end">48 h</text>
+<line class="was" x1="52.0" x2="628" y1="180.6" y2="180.6"/>
+<polyline class="told" points="66.4,22.4 80.8,47.2 95.2,66.9 109.6,82.9 124.0,96.1 138.4,107.1 152.8,116.4 167.2,124.3 181.6,131.0 196.0,136.9 210.4,141.9 224.8,146.3 239.2,150.1 253.6,153.4 268.0,156.4 282.4,158.9 296.8,161.2 311.2,163.2 325.6,165.0 340.0,166.6 412.0,172.3 484.0,175.6 628.0,178.5"/>
+<circle cx="66.4" cy="22.4" r="4.5"><title>Payout 1: forecast 78.31%, chain 78.32%</title></circle>
+<circle cx="80.8" cy="47.2" r="4.5"><title>Payout 2: forecast 73.37%, chain 73.37%</title></circle>
+<circle cx="95.2" cy="67.8" r="4.5"><title>Payout 3: forecast 69.42%, chain 69.23%</title></circle>
+<circle cx="109.6" cy="85.0" r="4.5"><title>Payout 4: forecast 66.22%, chain 65.80%</title></circle>
+<circle cx="124.0" cy="97.9" r="4.5"><title>Payout 5: forecast 63.58%, chain 63.22%</title></circle>
+<circle cx="138.4" cy="108.9" r="4.5"><title>Payout 6: forecast 61.37%, chain 61.02%</title></circle>
+<circle cx="152.8" cy="119.9" r="4.5"><title>Payout 7: forecast 59.52%, chain 58.81%</title></circle>
+<circle cx="167.2" cy="123.0" r="4.5"><title>Payout 8: forecast 57.94%, chain 58.19%</title></circle>
+<circle cx="181.6" cy="129.9" r="4.5"><title>Payout 9: forecast 56.59%, chain 56.81%</title></circle>
+<circle cx="196.0" cy="135.5" r="4.5"><title>Payout 10: forecast 55.43%, chain 55.70%</title></circle>
+<circle cx="210.4" cy="140.4" r="4.5"><title>Payout 11: forecast 54.42%, chain 54.72%</title></circle>
+<circle cx="224.8" cy="144.5" r="4.5"><title>Payout 12: forecast 53.55%, chain 53.90%</title></circle>
+<circle cx="239.2" cy="148.6" r="4.5"><title>Payout 13: forecast 52.79%, chain 53.09%</title></circle>
+<circle cx="253.6" cy="152.0" r="4.5"><title>Payout 14: forecast 52.12%, chain 52.39%</title></circle>
+<circle cx="268.0" cy="155.0" r="4.5"><title>Payout 15: forecast 51.53%, chain 51.80%</title></circle>
+<circle cx="282.4" cy="157.6" r="4.5"><title>Payout 16: forecast 51.01%, chain 51.27%</title></circle>
+<circle cx="296.8" cy="160.0" r="4.5"><title>Payout 17: forecast 50.55%, chain 50.81%</title></circle>
+<circle cx="311.2" cy="162.3" r="4.5"><title>Payout 18: forecast 50.15%, chain 50.34%</title></circle>
+<circle cx="325.6" cy="163.7" r="4.5"><title>Payout 19: forecast 49.79%, chain 50.06%</title></circle>
+<circle cx="340.0" cy="165.8" r="4.5"><title>Payout 20: forecast 49.47%, chain 49.63%</title></circle>
+<circle cx="412.0" cy="166.5" r="4.5"><title>Payout 25: forecast 48.34%, chain 49.49%</title></circle>
+<circle cx="484.0" cy="169.8" r="4.5"><title>Payout 30: forecast 47.69%, chain 48.85%</title></circle>
+<circle cx="628.0" cy="169.1" r="4.5"><title>Payout 40: forecast 47.09%, chain 48.98%</title></circle>
+</svg>
+<table><tr><th>Payout</th><th>1</th><th>5</th><th>10</th><th>20</th></tr>
+<tr><th>Forecast</th><td>78.31%</td><td>63.58%</td><td>55.43%</td><td>49.47%</td></tr>
+<tr><th>Chain</th><td>78.32%</td><td>63.22%</td><td>55.70%</td><td>49.63%</td></tr>
+</table>
+<!-- /chart -->
+  </figure>
+  <p>Three subnets went to Yuma3 between July and December 2026, and we tested all three. The first payout was right to 0.01 points on two. On the
+    third, subnet 14, it was <b>wrong</b>: 69.9% forecast, 86.5% recorded, because the largest validator changed its votes in the same hour.
+    <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#do-previews-of-a-setting-come-true">All rows, and how to repeat them</a></p>
 </section>
 
 <section class="card" aria-labelledby="repeat">
@@ -103,8 +162,7 @@
       silent, and that stake and miners stay the same. Votes still hidden by commit-reveal are not included.</li>
     <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: the tool recomputed one epoch of all 142 subnets and was never off by
       more than the chain's smallest step (1/65535), and this page is tested to give the tool's numbers for every validator and miner.
-      But owners rarely change these settings, so previews of a change have
-      <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#do-forecasts-come-true">hardly been tested against history</a>.</li>
+      A switch to Yuma3 has been tested on three real cases, <a href="#checked">see above</a>. Another miners' share or kappa has not: owners rarely change them.</li>
     <li><b>Other settings.</b> The command line previews seven more, and new validator weights.
       It does not check every limit the chain has: a split that leaves validators too little is refused there.</li>
     <li><b>Who gets a validator's pay.</b> It is shared with its stakers and with root. Stake is counted as consensus counts it, after child keys,

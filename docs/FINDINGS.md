@@ -83,7 +83,7 @@ least stake among those that were in consensus beforehand.
   | Dividends, forecast | 5.84% | 5.69% | 5.52% | 5.39% | 5.30% |
   | Dividends, chain | 6.12% | 5.69% | 5.51% | 5.38% | 5.29% |
 
-  With its old weights it would have had 9.6%. The difference was about 70 alpha over the 14 hours, and more until its bonds had
+  Its last share before was 9.5%, and with its old weights it would have had 9.6%. The difference was about 70 alpha over the 14 hours, and more until its bonds had
   recovered. The files are in [examples/real-event](../examples/real-event).
 * **Ten falls were missed**, and in each of them the stand-in fell as well. If your present code is itself about to leave the
   majority, comparing with it cannot show that.
@@ -94,15 +94,61 @@ Every row is in [data/backtest-2026-12-23.csv](data/backtest-2026-12-23.csv). To
 `subnetlint backtest --netuid 91 --block 9652336 --epochs 1`; to see how forecasts do on your subnet lately:
 `subnetlint backtest --netuid N`. The cases of subnets 91 and 101 are also tests.
 
-What this does not show: all of these subnets have commit-reveal on (on the others, no update had a stand-in). In 16 of the 34
+**About the test of weights:** all of these subnets have commit-reveal on (on the others, no update had a stand-in). In 16 of the 34
 epochs chosen for a fall, no update in the table fell: in most of them the validator that lost trust had kept its old weights while
-the others moved on. Settings (`--set`) are hardly tested, because owners rarely change them: three real switches in that month
-(subnets 23 and 46 to Null consensus, 133 to liquid alpha) came out as forecast, but moved less than 1% of dividends.
+the others moved on.
 
 Trust falls are not rare. Between 23 November and 22 December, sampled every 12 hours, 37 validators with at least 2% of their
 subnet's dividends, on 26 subnets, fell from above 0.8 to below 0.6 between two samples, for whatever reason. Falls to exactly
 zero are left out, because there the validator may simply have stopped voting. The 84 falls are listed in
 [data/trust-falls-2026-12-23.csv](data/trust-falls-2026-12-23.csv).
+
+## Do previews of a setting come true?
+
+Owners rarely change a setting, so there are few cases. We looked for every subnet that switched to Yuma3 between 8 July and 23 December
+2026, in samples of all of today's subnets one week apart (new subnets that start with Yuma3 left out). There are three. For each we
+wrote down the test first, took the state one block before the switch, and compared `forecast --set yuma3=on` with the dividends the
+chain recorded later. The largest validator's share of dividends:
+
+| Subnet, switch | Before | Payout | Forecast | Chain |
+|---|---:|---:|---:|---:|
+| 27, block 9540498 (19 November) | 46.67% | 1 | **78.31%** | **78.32%** |
+| | | 5 | 63.58% | 63.22% |
+| | | 10 | 55.43% | 55.70% |
+| | | 20 | 49.47% | 49.63% |
+| | | 100 | 46.78% | 44.28% |
+| 15, block 8776140 (5 August) | 44.05% | 1 | **70.99%** | **70.99%** |
+| | | 5 | 67.24% | 61.98% |
+| | | 10 | 64.58% | 56.50% |
+| | | 20 | 62.24% | 63.95% |
+| | | 100 | 59.90% | 34.88% |
+| 14, block 9094557 (18 September) | 69.86% | 1 | 69.87% | **86.50%** |
+| | | 5 | 69.87% | 69.60% |
+| | | 20 | 69.87% | 73.96% |
+
+* **Two of three first payouts were right for every validator** with 1% of dividends or more: at most 0.01 percentage points off on subnet
+  27 (nine validators) and on subnet 15 (seven). Expecting no change would have been off by 32 and 25 points.
+* **One was wrong, because the votes changed.** On subnet 14 the forecast said that the switch changes nothing, and the largest validator went
+  to 86.50%. In the 43 minutes between the switch and the payout, that validator's new votes became visible, for other miners than
+  before. With those votes the old rules would have given it 87% too. The subnet was unsettled: the same validator had received nothing in the 11 payouts
+  before the last one. The forecast could not know, and does not claim to: it holds everybody's votes still.
+* **How long it stays right depends on the others.** On subnet 27 all nine validators stayed within 0.85 points of the forecast for 20
+  payouts, a day. On subnet 15 the forecast was 5 points off by the fifth payout, and from the tenth on no better than expecting no change:
+  validators changed their votes, and by the 20th payout liquid alpha was on as well.
+* **Three other switches** in the month to 23 December (subnets 23 and 46 to Null consensus, 133 to liquid alpha) came out as forecast, but
+  moved less than 1% of dividends. The miners' share and kappa have not been tested on a real change.
+
+Every row, for all validators, is in [data/switches-2026-12-24.csv](data/switches-2026-12-24.csv). To repeat one:
+`python tools/switchtest.py read 27 9540498 yuma3=on --payouts 1,5,10,20`, or offline, the forecast alone:
+`subnetlint forecast --snapshot examples/real-switch/subnet-27.json.gz --set yuma3=on --epochs 5`.
+
+**Why the largest validator gains, and why it passes.** Yuma stores bonds that already contain each validator's stake. Yuma3 keeps
+bonds without stake and multiplies by stake when it pays. A switch does not reset the bonds, so for a while stake counts twice. The old bonds
+fade with every payout, and how fast that shows depends on the subnet: a day on subnet 27, about four on subnet 5. Previewed
+on the 84 Yuma subnets of the survey, the switch would move more than 10% of dividends at the first payout on 64 of them, on 7
+after 50 payouts and on none after 100 ([data/yuma3-preview-2026-12-23.csv](data/yuma3-preview-2026-12-23.csv)). So look at more than one moment: an
+earlier version of our README said that Yuma3 takes subnet 5's largest validator from 75% to 86% of dividends. That is the 50th payout. It is
+97% at the first and 75% again after 120.
 
 ## How common is each finding?
 
@@ -173,6 +219,9 @@ Commit-reveal is on in all three cases, and a slower reader of one shared scorin
 shows that anyone copied.
 
 ## Corrections to earlier versions of this page
+
+**Published with 0.4.0.** The README's example of Yuma3 on subnet 5 gave the 50th payout as if it were the effect, see
+[above](#do-previews-of-a-setting-come-true).
 
 **Published with 0.3.0.** To separate errors from the passing of time, the 0.3.0 rules were run on the same data as this page.
 

@@ -158,10 +158,9 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
         if not paid and earning:
             per_day = USUAL * (m.alpha_per_block or 0) * 7200
             return ("Miners here compete for nothing.",
-                    "The owner has set the miners' share of new tokens to 0%% (default: 41%%). %s still %s a score that looks like pay. It is worth 0 alpha "
-                    "a day. With 41%% it would be worth about %s%s. %s" % (
-                        _many(earning, "miner"), "holds" if earning == 1 else "hold", _n(per_day * net),
-                        " (another %s would go to the owner's own uid and be burned)" % _n(per_day * (1 - net)) if net < 0.995 else "", burned), fix)
+                    "The owner has set the miners' share of new tokens to 0%% (default: 41%%). %s still %s a score that normally means pay. Here it pays "
+                    "0 alpha a day; with the default it would pay about %s." % (
+                        _many(earning, "miner"), "has" if earning == 1 else "have", _n(per_day * net)), fix)
         if not paid:
             return ("Nothing is set aside for miners.", "The owner has set the miners' share of new tokens to 0%% (default: 41%%), and no miner "
                     "has a score. %s" % burned, fix)
@@ -194,8 +193,8 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
         age = _days(d["max_age_blocks"])
         if m.null_consensus:
             return ("%s decided by votes that are %s old." % ("Pay is" if part == 1 else _cap("%s of the pay is" % _pct(part)), age),
-                    "Uid %d is the only validator that counts, and its last vote%s is %s blocks old. Those votes still decide what miners earn there."
-                    % (uid, where, _n(d["max_age_blocks"])), "Restart that validator, or let another one decide.")
+                    "Uid %d is the only validator that counts, and its last vote%s is %s blocks old. Those votes still decide what miners earn%s."
+                    % (uid, where, _n(d["max_age_blocks"]), " there" if where else "" if earning else ": at the moment, nothing"), "Restart that validator, or let another one decide.")
         return ("%s with %s of the stake %s stopped voting%s." % ("One validator" if k == 1 else "%d validators" % k, _pct(d["stake_share"]),
                                                                   "has" if k == 1 else "have", where),
                 "%s silent for %s. After %s without a vote a validator no longer counts, and its pay%s runs out." % (
@@ -359,7 +358,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         with open(os.path.join(a.out, "%d.js" % m.netuid), "w", encoding="ascii") as fh:
             fh.write("subnetlintData(%s);\n" % dump(d))
         index.append([m.netuid, m.name, rep.score])
-        for kind in {"%s %s" % (f.code, f.severity) for f in rep.findings}:
+        for kind in sorted({"%s %s" % (f.code, f.severity) for f in rep.findings}):
             found[kind] = found.get(kind, 0) + 1
     with open(os.path.join(a.out, "index.js"), "w", encoding="ascii") as fh:
         fh.write("subnetlintIndex(%s);\n" % dump({"block": ms[0].block, "when": a.when, "found": found, "subnets": index}))

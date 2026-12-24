@@ -1,10 +1,13 @@
-   0.0  subnetlint shows what a change would do to a live Bittensor subnet before you make it. Read-only, no wallet, no keys.
-   7.0  It starts from the state before the change (another validator's weights stand in for its old code) and names the cause: 100% on the owner's uid, where others put 50%.
-  16.0  On 23 December miners on subnet 60 competed for incentive that paid nothing: the miners' part of the emission had been zero since the 18th.
-  25.0  Every subnet on one page: who decides, whether miners are paid, what is wrong. 142 subnets on 23 December 2026.
-  33.0  Owners can preview a setting. Yuma3 on subnet 5, all else unchanged: the largest validator would go from 75% to 86% of dividends in 50 epochs.
-  42.0  We repeated 274 past weight updates. Of 34 real falls in trust, 24 were foreseen, with 14 false alarms. Every row is in the repository.
-  52.0  Is the arithmetic right? Replay recomputes a subnet's latest epoch and compares every uid with the chain.
-  61.7  Scan checks a subnet's health with 26 documented rules: severity, the uids involved, why it matters and what to do.
-  71.5  The same checks run in pytest and as a GitHub Action. A baseline keeps CI green until something new breaks.
-  80.5  Open source, MIT. One dependency, Python 3.9 or newer. Built for the Bittensor Global Hackathon, Track 2.
+   0.0  A real subnet, 23 December 2026: / its miners compete for nothing.
+   5.5  They get 0% of the new tokens. / The usual share is 41%.
+  10.7  What if the owner gave them / 41% again? Move the slider.
+  16.9  Miner 15 would get 1,137 tokens a day / instead of 0. Validators lose nothing.
+  22.9  Another subnet, another setting: / what does a switch to Yuma3 do?
+  25.5  The largest validator jumps / from 75% to 97% of validator pay.
+  31.6  The other validators lose. / A week later it is over.
+  37.3  Is that true? Subnet 27 really / switched, on 19 November 2026.
+  40.5  The tool sees only the block before / the switch. Its forecast:
+  44.7  What the chain then recorded: / 78.32%. The forecast said 78.31%.
+  53.1  Not every forecast comes true. / Hits and misses are published.
+  60.2  Also in your terminal, in pytest / and as a GitHub Action.
+  65.4  Try it on your own subnet. / 142 subnets, nothing to install.

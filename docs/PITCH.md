@@ -39,6 +39,9 @@ wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-ver
   Forecast trust was within 0.05 of what happened on 88%; guessing that nothing changes gets 81% and finds no fall. On random
   epochs both get 96%, 16 of the 24 falls are on two subnets, and a plain comparison with that other validator's weights finds the
   same number. [Limits and every row](FINDINGS.md#do-forecasts-come-true). Repeat it: `subnetlint backtest --netuid N`.
+* **Settings are tested on real switches.** Three subnets went to Yuma3 between July and December 2026. From the block before, the forecast
+  of the first payout was right to 0.01 percentage points on two (subnet 27: largest validator 46.7% before, 78.31% forecast, 78.32% on chain) and wrong on the
+  third. [Table and limits](FINDINGS.md#do-previews-of-a-setting-come-true).
 * **It changed because of that test.** The first version compared new weights with what others had on chain, and cried wolf on
   most good updates. The test on past epochs showed it, and `--current` is the fix.
 * **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the

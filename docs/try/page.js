@@ -10,14 +10,14 @@ var subnetlintIndex, subnetlintData;
     { text: "Miners compete for nothing", sn: 60 },
     { text: "Pay set by three-week-old votes", sn: 57 },
     { text: "One miner takes everything", sn: 40 },
-    { text: "What Yuma3 would do", sn: 31, set: { rule: "yuma3", epochs: 50 } }
+    { text: "What a switch to Yuma3 does", sn: 5, set: { rule: "yuma3" } }
   ];
   var RULES = { "null": "Null", yuma: "Yuma", yuma3: "Yuma3" };
   var SEVERITY = { high: "High", medium: "Medium", low: "Low", info: "For information" };
   var FLOWS = [["miners", "Miners"], ["validators", "Validators and stakers"], ["owner", "Subnet owner"], ["burned", "Burned or recycled"],
                ["elsewhere", "Other subnets (gamma)"], ["unearned", "Miners' share that no miner has earned"]];
   var DEFAULT = { miners: 0.41, validators: 0.41, owner: 0.18 };
-  var FAR = 50;                                      // the end of the look-ahead slider
+  var FAR = 150;                                     // the end of the look-ahead slider
   var SHORT = 5;                                     // rows shown before "show all"
   var BIG = 0.05;                                    // a validator this large is mentioned when it drops out
 
@@ -38,12 +38,17 @@ var subnetlintIndex, subnetlintData;
   /* ---- numbers as text ---- */
   function count(x) { return Math.round(x).toLocaleString("en-US"); }
   // The command line rounds to six digits first, then to two decimals of a percent. The same steps give the same text.
-  function exact(x) { return (100 * (Math.round(x * 1e6) / 1e6)).toFixed(2) + "%"; }
+  // Python rounds an exact half to the even digit (0.125 -> 0.12), toFixed rounds it up.
+  function exact(x) {
+    var p = 100 * (Math.round(x * 1e6) / 1e6), half = Math.floor(8 * p) === 8 * p && (8 * p) % 2 === 1;
+    return (half ? 2 * Math.round(50 * p) / 100 : p).toFixed(2) + "%";
+  }
   function rough(x) {                                // nearly all is not "100%", nearly nothing is not "0%"
     var p = 100 * x;
     if (p >= 99.5 && p < 99.99999) return "over 99%";
     return p >= 9.95 || p === 0 ? p.toFixed(0) + "%" : p >= 0.95 ? p.toFixed(1) + "%" : p >= 0.005 ? p.toFixed(2) + "%" : "under 0.01%";
   }
+  function aside(x) { return x < 0.0005 ? "0%" : rough(x); }     // a share of the emission: the chain keeps 1/65535 where the owner set nothing
   function pair(a, b) { return rough(a) !== rough(b) ? [rough(a), rough(b)] : [exact(a), exact(b)]; }
   function alpha(x) { return x >= 99.95 ? count(x) : x >= 0.05 ? x.toFixed(1) : x > 0 ? "under 0.1" : "0"; }
   function duration(blocks) {
@@ -73,6 +78,13 @@ var subnetlintIndex, subnetlintData;
     }
     if (state.kappa !== null && rule() !== "null") out.push(["kappa", Yuma.toU16(state.kappa), String(state.kappa)]);
     return out;
+  }
+  function changed() {                               // the change in words, as an introduction to its effect
+    var out = [];
+    if (state.miners !== null) out.push("the miners' share at " + aside(state.miners) + " instead of " + aside(now.emission_split[4]));
+    if (rule() !== today()) out.push(RULES[rule()] + " instead of " + RULES[today()]);
+    if (state.kappa !== null && rule() !== "null") out.push("kappa at " + Math.round(100 * state.kappa) + "% instead of " + Math.round(100 * now.params.kappa / Yuma.U16) + "%");
+    return out.length ? "With " + out.join(", and ") + ":" : "";
   }
   function votesChange(set) { return set.filter(function (c) { return c[0] !== "miners_share"; }); }
   function run(set, epochs) {
@@ -200,18 +212,21 @@ var subnetlintIndex, subnetlintData;
     }));
   }
   function list(d) {
-    var rest = d.findings.slice(1), short = rest.filter(function (f) { return f.severity !== "info"; }).slice(0, 3), shown = state.more ? rest : short;
-    $("morehead").textContent = (rest.length ? "Also found" : "Nothing else found") + ". Health score " + d.score + " of 100 (middle of all subnets: " + index.middle + ")";
+    var rest = d.findings.slice(1), shown = state.more ? rest : rest.filter(function (f) { return f.severity !== "info"; });
+    $("morehead").textContent = (rest.length ? "Also found" : "Nothing else found") + "";
+    $("score").textContent = "Health score " + d.score + " of 100: each kind of finding costs 12 points if its severity is high, 5 if medium, 2 if low. Half of all subnets score " + index.middle + " or less.";
     fill($("findings"), shown.map(function (f) {
       var li = el("li");
       li.appendChild(pill(el("span"), f.severity));
       li.appendChild(el("b", "", f.head));
-      li.appendChild(el("p", "", f.numbers));
-      li.appendChild(toFix(el("p", "fix"), f.fix));
+      if (state.more) {
+        li.appendChild(el("p", "", f.numbers));
+        li.appendChild(toFix(el("p", "fix"), f.fix));
+      }
       return li;
     }));
-    $("more").hidden = short.length === rest.length;
-    $("more").textContent = state.more ? "Show fewer" : "Show " + (rest.length - short.length) + " more";
+    $("more").hidden = !rest.length;
+    $("more").textContent = state.more ? "Show only the headlines" : "Show the numbers and what to change";
   }
 
   /* ---- second card: controls ---- */
@@ -228,15 +243,16 @@ var subnetlintIndex, subnetlintData;
   function slider(id, value, text) { $(id).value = value; $(id).setAttribute("aria-valuetext", text); $(id + "out").textContent = text; }
   function controls() {
     var p = now.params, off = rule() === "null", kappa = state.kappa === null ? p.kappa / Yuma.U16 : state.kappa;
-    var aside = state.miners === null ? now.emission_split[4] : state.miners;
+    var part = state.miners === null ? now.emission_split[4] : state.miners;
     each($("rules").querySelectorAll("input"), function (i) { i.checked = i.value === rule(); });
     $("rulehint").textContent = "Set by the owner. " + { "null": "Null: one validator's votes decide, and validators are paid by stake.",
       yuma: "Yuma: votes above what the majority backs are cut. Validators build up their pay with the stake behind their votes.",
       yuma3: "Yuma3: the same majority vote, but each validator builds up its pay at its own pace, whatever its size." }[rule()] +
-      (today() === "null" && !off ? " Under Null only one validator needs to vote. After a switch more would, but nobody knows how." : "");
+      (today() === "null" && !off ? " Under Null only one validator needs to vote. After a switch more would, but nobody knows how." :
+        today() === "yuma" && rule() === "yuma3" ? " What was built up under Yuma already contains the stake and now counts it twice, until it has faded." : "");
     $("miners").max = mostForMiners();
-    slider("miners", aside, rough(aside) + (state.miners === null ? " (today)" : ""));
-    slider("kappa", kappa, Math.round(100 * kappa) + "%" + (state.kappa === null ? " (today)" : ""));
+    slider("miners", part, aside(part) + (state.miners === null ? " (today)" : " (today " + aside(now.emission_split[4]) + ")"));
+    slider("kappa", kappa, Math.round(100 * kappa) + "%" + (state.kappa === null ? " (today)" : " (today " + Math.round(100 * p.kappa / Yuma.U16) + "%)"));
     $("kappa").disabled = off;
     var blocks = Yuma.nextEpochBlock(subnet) - subnet.block + (state.epochs - 1) * p.tempo;
     slider("epochs", state.epochs, state.epochs === 1 ? "the next payout" : state.epochs + " payouts");
@@ -280,6 +296,11 @@ var subnetlintIndex, subnetlintData;
   function silent(set, epochs) {                     // a large validator that counts in the next payout and no longer in this one
     var first = run(set, 1).active_stake, then = run(set, epochs).active_stake, u = now.raters.filter(function (u) { return first[u] >= BIG && then[u] === 0; })[0];
     return u === undefined ? "" : "uid " + u + ", with " + rough(first[u]) + " of the voting stake, had not voted in the last epoch before the snapshot";
+  }
+  function uncounted(u) {                            // why a validator's votes do not count
+    var last = Math.max.apply(null, now.mechanisms.map(function (m) { return m.last_update[u] || 0; })), quiet = now.block - last;
+    return now.permit.indexOf(u) < 0 && u !== now.owner_uid ? "not counted: no permit to vote" :
+      quiet > now.params.activity_cutoff ? "not counted: silent for " + duration(quiet) : "votes not counted";
   }
   function unpaid(base, next) {                      // contests that would pay nobody any more, and why
     var out = [];
@@ -347,8 +368,9 @@ var subnetlintIndex, subnetlintData;
     var a = run([], FAR)[who.what][who.uid], b = run(set, FAR)[who.what][who.uid];
     var first = run(set, state.epochs)[who.what][who.uid] - run([], state.epochs)[who.what][who.uid], last = b - a, t = pair(a, b);
     var values = who.unit >= 1 ? alpha(b * who.unit) + " alpha a day instead of " + alpha(a * who.unit) : t[1] + " instead of " + t[0];
+    if (Math.abs(last) < 0.005) values = "back to " + (who.unit >= 1 ? alpha(b * who.unit) + " alpha a day" : rough(b));
     $("answer3").textContent = "After " + FAR + " payouts (" + duration(blocks) + ") " +
-      (Math.abs(last) < 0.005 ? "that is over: " + values + "." : last * first < 0 ? "it has turned around: " + values + "." :
+      (Math.abs(last) < 0.005 ? "that is over, " + values + "." : last * first < 0 ? "it has turned around: " + values + "." :
         Math.abs(last) < Math.abs(first) / 3 ? "most of that is over: " + values + "." : Math.abs(last) < 0.8 * Math.abs(first) ? "part of that remains: " + values + "." : "that remains: " + values + ".");
   }
 
@@ -389,6 +411,7 @@ var subnetlintIndex, subnetlintData;
     miners.sort(function (x, y) { return base.incentive[y] - base.incentive[x] || next.incentive[y] - next.incentive[x] || x - y; });
 
     var text = answer(base, next, set, miners);
+    $("change").textContent = changed();
     $("answer").textContent = text.big;
     $("answer2").textContent = text.more.join(" ");
     $("answer3").textContent = "";
@@ -408,7 +431,7 @@ var subnetlintIndex, subnetlintData;
     var held = total(now.raters.map(function (u) { return subnet.stake[u]; })) || 1;
     var others = [base, next].map(function (r) { return Math.max(0, total(r.dividends) - total(now.raters.map(function (u) { return r.dividends[u]; }))); });
     rows($("validators"), now.raters, function (u) { return base.dividends[u]; }, function (u) { return next.dividends[u]; }, function (u, a, b) {
-      return [u === null ? "together" : now.keys[u] + "… " + (now.raters.length === 1 ? "the only voter" : rough(subnet.stake[u] / held) + " of stake") + (next.active_stake[u] > 0 || !(subnet.stake[u] > 0) ? "" : ", votes not counted"),
+      return [u === null ? "together" : now.keys[u] + "… " + (now.raters.length === 1 ? "the only voter" : rough(subnet.stake[u] / held) + " of stake") + (next.active_stake[u] > 0 || !(subnet.stake[u] > 0) ? "" : ", " + uncounted(u)),
               exact(a), exact(b)];
     }, ["everybody else with stake", others[0], others[1]]);
     rows($("miners-list"), miners, function (u) { return base.incentive[u] * (money ? before.miners : 1); }, function (u) { return next.incentive[u] * (money ? then.miners : 1); }, function (u, a, b) {
@@ -447,6 +470,7 @@ var subnetlintIndex, subnetlintData;
   $("all").onclick = function () { state.all = !state.all; calculate(); };
   $("more").onclick = function () { state.more = !state.more; list(now); };
   $("jump").onclick = function (e) { e.preventDefault(); $("whatif").scrollIntoView(); };   // the address holds the subnet, not a place
+  each(document.querySelectorAll('a[href="#checked"]'), function (a) { a.onclick = function (e) { e.preventDefault(); $("checked").scrollIntoView(); }; });
   $("tolimits").onclick = function (e) { e.preventDefault(); $("limits").scrollIntoView(); };
   $("link").onclick = function () { copied(this, location.href); };
   window.addEventListener("hashchange", function () { if (index && !fromAddress() && now) toAddress(); });

@@ -80,7 +80,7 @@ def test_same_results_as_python_on_every_subnet(part):
 def test_same_results_far_ahead_and_at_the_ends_of_the_slider():
     by = {int(os.path.basename(f)[:-3]): f for f in FILES}
     jobs = [(by[n], s, e) for n, s, e in [
-        (60, (("yuma3", True),), 50), (5, (("yuma3", True),), 50), (44, (("yuma3", True),), 20), (106, (("yuma3", False),), 50), (2, (), 50),
+        (60, (("yuma3", True),), 150), (5, (("yuma3", True),), 150), (44, (("yuma3", True),), 20), (106, (("yuma3", False),), 50), (2, (), 50),
         (57, (("consensus_mode", "yuma"),), 20)] + [(n, (("kappa", k),), 2) for n in (1, 28, 65, 76, 104) for k in (0, 1, 65534, 65535)]]
     for (f, settings, epochs), js in zip(jobs, javascript(jobs)):
         compare(js, forecast(webdemo.unpack(webdemo.read(f)), settings, epochs=epochs).result, (f, settings, epochs))

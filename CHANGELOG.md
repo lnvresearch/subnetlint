@@ -7,8 +7,14 @@
   with recorded epochs of the chain.
 * `forecast --set miners_share=0.41`: what another miners' share of the new tokens would pay each miner. With a change of settings the
   forecast now also shows alpha a day.
-* README: a result to reproduce in a minute comes first, with one line per claim; links stay in the repository you are reading.
-* Shorter demo video that opens with the result. The old one showed a one-epoch figure under a caption about twelve epochs.
+* **Previews of a setting are tested on real switches.** Three subnets went to Yuma3 since July. From the block before, `forecast --set
+  yuma3=on` gives the first payout to 0.01 percentage points on two of them and misses the third
+  ([table](docs/FINDINGS.md#do-previews-of-a-setting-come-true)). `tools/switchtest.py` repeats it; one case is in `examples/real-switch`.
+* **Corrected: Yuma3 on subnet 5.** The README said that it takes the largest validator from 75% to 86% of dividends. That was the 50th payout of
+  a swing: 97% at the first, 75% again after 120. `forecast` now says so when a change switches between Yuma and Yuma3.
+* The page looks up to 150 payouts ahead instead of 50, says in words what was changed, why a validator's votes are not counted and how the
+  score is made up, and shows the test on subnet 27.
+* README and demo video open with the page, a real switch and what the chain recorded.
 
 ## 0.4.0 (2026-12-23)
 

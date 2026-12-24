@@ -1,18 +1,40 @@
 # subnetlint
 
-**See what new weights or settings would do to a live Bittensor subnet before you change them, and find out what is already wrong
-with it.** Read-only: no wallet, no keys, no TAO.
+**Before you change a setting or your weights on a real Bittensor subnet, see who will gain and who will lose. And see what is already
+wrong with it.** Read-only: no wallet, no keys, no TAO.
 
-**[Try it in your browser: pick a subnet, see what is wrong, change a setting](https://lnvresearch.github.io/subnetlint/try/)**
+### [Try it in your browser](https://lnvresearch.github.io/subnetlint/try/): pick one of 142 subnets, see what is wrong, change a setting
 
-**[Every subnet on one page, in your browser](https://lnvresearch.github.io/subnetlint/)** · [Demo video](demo/subnetlint-demo.mp4) (90 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
+[Every subnet on one page](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
-## Try it in a minute
+## A real switch, forecast from the block before
 
-With [uv](https://docs.astral.sh/uv/) there is nothing to clone or set up. This checks a live subnet:
+On 19 November 2026 subnet 27 switched from Yuma to Yuma3. This is what `forecast` says from the state one block earlier, and
+what the chain then recorded, for the largest validator's share of all dividends (46.7% before the switch):
+
+| Payout after the switch | 1st | 5th | 10th | 20th (a day later) |
+|---|---:|---:|---:|---:|
+| Forecast | **78.31%** | 63.58% | 55.43% | 49.47% |
+| Chain | **78.32%** | 63.22% | 55.70% | 49.63% |
+
+The switch gave one validator a windfall, most of which was gone a day later, and cost all the others. Repeat it offline, with Python 3.9 or newer:
 
 ```bash
-uvx --from git+https://github.com/lnvresearch/subnetlint subnetlint scan --netuid 60
+git clone https://github.com/lnvresearch/subnetlint && cd subnetlint
+python3 -m venv .venv && . .venv/bin/activate && pip install .
+subnetlint forecast --snapshot examples/real-switch/subnet-27.json.gz --set yuma3=on
+```
+
+We looked for every subnet that went to Yuma3 since July and tested all three. The first payout was right to 0.01 percentage points on
+subnets 27 and 15 (71.0% forecast and recorded). It was wrong on subnet 14 (69.9% forecast, 86.5% recorded), where the largest validator changed its votes
+in the same hour. [All rows](docs/FINDINGS.md#do-previews-of-a-setting-come-true).
+
+## What is wrong with a subnet, in one command
+
+With [uv](https://docs.astral.sh/uv/) there is nothing to clone or set up:
+
+```bash
+uvx --from git+https://github.com/lnvresearch/subnetlint subnetlint scan --netuid 60 --block 9785384
 ```
 
 ```
@@ -20,42 +42,18 @@ uvx --from git+https://github.com/lnvresearch/subnetlint subnetlint scan --netui
                   validators get 6%, the owner 18%, and 76% is burned or recycled before anybody is paid.
 ```
 
-**Miners there were competing for incentive that pays nothing.** The owner had set the miners' part of the emission to zero on 18 December
-2026; subnet 66 had done the same on 15 December. Tables of incentive do not show it. The chain's own payout events
-[confirm it](docs/FINDINGS.md#highlights): 0 alpha to miners. (Add `--block 9785384` to see the subnet as it was on 23 December.)
-
-With plain Python 3.9 or newer, this forecasts a change that cost a real validator half its trust. The last command
-needs no network:
-
-```bash
-git clone https://github.com/lnvresearch/subnetlint && cd subnetlint
-python3 -m venv .venv && . .venv/bin/activate && pip install .
-subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
-    --weights examples/real-event/new.json --current examples/real-event/current.json
-```
-
-On 5 December 2026 a validator on subnet 91 put all its weight on the owner's uid, which is a vote to burn. The others gave that uid half.
-
-| Validator 139, 12 epochs (14 hours) later | Before | Forecast | What the chain recorded |
-|---|---:|---:|---:|
-| Trust | 1.000 | **0.500** | **0.500** |
-| Share of the subnet's dividends | 9.5% | **5.30%** | **5.29%** |
-
-The forecast starts from the state two epochs before the change, and names the uid that cost the trust.
-`new.json` is what the validator set. What its old code would have set is not on record, so `current.json` is what another validator
-set for the same epoch.
+**Miners there were competing for nothing.** On 18 December 2026 the owner had set the miners' part of the emission to zero, and tables of
+incentive do not show it. The chain's own payout events [confirm it](docs/FINDINGS.md#highlights): 0 alpha to miners.
+(Leave out `--block` to see the subnet as it is now.)
 
 ## What it is for
 
 | You run a... | Question | Command |
 |---|---|---|
 | validator | If I deploy this scoring code, do I keep my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights new.json --current current.json` |
-| subnet | What would Yuma3 or another kappa change for my validators? | `subnetlint forecast --netuid 64 --set yuma3=on --epochs 50` |
+| subnet | What would Yuma3 or another kappa change for my validators? | `subnetlint forecast --netuid 5 --set yuma3=on` |
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
 | miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 60` |
-
-For example, `subnetlint forecast --netuid 5 --block 9785384 --set yuma3=on --epochs 50` previews Yuma3 on subnet 5. If nothing else
-changes, the largest validator goes from 75% to 86% of the dividends, and the second from 9.5% to 5.6%.
 
 `subnetlint survey --html` puts every subnet on one page ([open it](https://lnvresearch.github.io/subnetlint/)):
 
@@ -65,13 +63,16 @@ changes, the largest validator goes from 75% to 86% of the dividends, and the se
 
 * **The arithmetic is the chain's.** We recomputed one epoch of all 142 subnets. Incentive, consensus, trust and dividends were never off
   by more than 1/65535, the smallest step the chain can store, on any uid. Repeat it on any subnet: `subnetlint replay --netuid N`.
-* **Forecasts were tested on 274 past weight updates**, most of them from epochs chosen because a validator lost trust. Of 34 real falls in trust, 24 were foreseen, with 14 false alarms. Assuming that
-  nothing changes foresees none. Repeat it: `subnetlint backtest --netuid N`.
-* **What it adds to comparing weights by hand.** It says what the change costs in dividends, which uids cause it, and what a new *setting*
-  would do. For spotting a fall alone, holding your weights against one good validator's does as well: the same 24, with 16 false alarms.
-* **Limits.** In that test another validator's weights stood in for "your present code". In an ordinary epoch the forecast is no better than
-  expecting no change: use it when you change something. Previews of settings are hardly tested on history, because owners rarely
-  change them. [All figures, every row and what they do not show](docs/FINDINGS.md#do-forecasts-come-true).
+* **Changes of a setting.** Tested on the three subnets that switched to Yuma3 since July 2026: two first payouts right to 0.01 percentage
+  points, one wrong because votes changed. It holds for as long as the others go on voting as before: a day on subnet 27, a few hours on subnet 15.
+  Previews of the miners' share and of kappa are not tested on a real change.
+* **Changes of weights: 274 real updates repeated**, most of them from epochs chosen because a validator lost trust. Of 34 real falls in
+  trust, 24 were foreseen, with 14 false alarms. Repeat it: `subnetlint backtest --netuid N`. One of them, on subnet 91: trust 1.000
+  before, 0.500 forecast, 0.500 on chain; dividends after 12 epochs 5.30% forecast, 5.29% on chain ([files](examples/real-event)).
+* **Limits.** For spotting a fall in trust alone, comparing your weights with one good validator's does as well (the same 24, with 16
+  false alarms); the forecast adds what it costs, which uids cause it, and what a *setting* would do. In an ordinary epoch it is no better
+  than expecting no change. In that test another validator's weights stood in for "your present code".
+  [All figures, every row and what they do not show](docs/FINDINGS.md#do-forecasts-come-true).
 
 > **Hackathon note.** subnetlint is new code, written from scratch for the 2026 Bittensor Global Hackathon (Track 2,
 > Developer Tools & Infrastructure). It reuses no pre-existing project code.
@@ -254,7 +255,7 @@ All 142 subnets at block 9785384, 2026-12-23, [on one page](https://lnvresearch.
 in [docs/FINDINGS.md](docs/FINDINGS.md)):
 
 * on 91 of the 131 Yuma subnets one validator holds more than half of the validator stake;
-* 11 subnets run Null consensus, where one validator decides alone; on subnet 57 its weights were 20 days old;
+* 11 subnets run Null consensus, where one validator decides alone; on subnet 57 its weights were more than 20 days old;
 * on 29 subnets no alpha at all reaches a miner: on 26 no miner has incentive, on 3 (22, 60 and 66) incentive pays nothing. On 53 subnets the
   owner gives miners and validators different shares, and on 9 it burns or recycles 17% or more of the emission before anybody is paid;
 * on 70 subnets a group of validators with a third or more of the stake publishes practically the same weights;

@@ -345,6 +345,9 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
         cur = replace(cur, params=then.params, emission_split=then.emission_split)
         notes += idle
         changes += ["%s: %s -> %s" % (k, _shown(k, _present(m, k)), _shown(k, v)) for k, v in settings]
+        if then.params.yuma3 != m.params.yuma3 and not null:
+            notes.append("Yuma counts stake inside the bonds, Yuma3 on top of them. After a switch the old bonds still count until they have "
+                         "faded, so the first epochs can differ a lot from what remains: compare --epochs 1 and --epochs 150")
     if m.params.commit_reveal and not null:
         notes.append("commit-reveal is on: new weights count once they are revealed, an epoch later or more, and what others have "
                      "committed and not revealed is not included")
