@@ -88,9 +88,12 @@ class Polite(Client):
         """In pieces, because a time limit per read does not end an answer that drips."""
         out = []
         while time.monotonic() <= self.end:
+            left = getattr(answer, "length", None)
             out.append(answer.read1(1 << 16))
+            if left is not None and answer.length == left:
+                answer.length -= len(out[-1])            # older Pythons (3.9, 3.10) do not count what read1 gives, and wait for more
             if not out[-1]:
-                return b"".join(out)
+                return b"".join(out) + answer.read()     # nothing is left; this frees the connection for the next request
         raise OSError("out of time")                     # and then _waiting ends it
 
     def _waiting(self, why: str) -> None:
