@@ -17,7 +17,7 @@ from .sim.epoch import TOO_OLD, U16, CannotSimulate, EpochResult, counted, next_
 _BOOL = {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}
 SETTINGS = {"kappa": "share", "bonds_penalty": "share", "alpha_low": "share", "alpha_high": "share", "yuma3": "bool",
             "liquid_alpha": "bool", "bonds_moving_avg": "int", "alpha_steepness": "int", "activity_cutoff": "int",
-            "consensus_mode": "mode"}
+            "consensus_mode": "mode", "miners_share": "part"}
 MIN_ALPHA_LOW = 1639            # the runtime's lower bound, 0.025
 STEEPNESS_MAX = 32767           # stored as i16
 QUIET_EPOCHS = 3                # validators silent for longer are not expected to follow the market
@@ -34,13 +34,13 @@ def parse_setting(text: str) -> Tuple[str, Any]:
             return name, _BOOL[val.lower()]
         if kind == "mode":
             return name, {"yuma": "yuma", "null": "null"}[val.lower()]
-        num = float(val) if kind == "share" else int(val)
-        if num < 0 or (kind == "share" and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000) or (
+        num = float(val) if kind in ("share", "part") else int(val)
+        if not num >= 0 or (kind in ("share", "part") and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000) or (
                 name == "alpha_steepness" and num > STEEPNESS_MAX):
             raise ValueError
     except (KeyError, ValueError):
         raise ValueError("bad value for %s: %r (%s)" % (name, val, {
-            "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "int": "a whole number in range"}[kind]))
+            "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "part": "a number from 0 to 1", "int": "a whole number in range"}[kind]))
     if kind != "share":
         return name, num
     return name, math.ceil(num * U16) if name == "alpha_low" else int(num * U16)        # 0.025 itself is allowed
@@ -79,7 +79,35 @@ def dump_weights(m: Metagraph, uid: int, mechanism: Optional[int] = None) -> Dic
 
 
 def _shown(name: str, value: Any) -> str:
-    return "%.4g" % (value / U16) if SETTINGS[name] == "share" and value is not None else str(value)
+    if value is None or SETTINGS[name] not in ("share", "part"):
+        return str(value)
+    return "%.4g" % (value / U16 if SETTINGS[name] == "share" else round(value, 6))
+
+
+def _present(m: Metagraph, name: str) -> Any:
+    return getattr(m.params, name) if name != "miners_share" else None if m.emission_split is None else m.emission_split[4]
+
+
+def split_with_miners(split: Sequence[float], share: float) -> List[float]:
+    """The owner's split of the emission (burned, recycled, owner, validators, miners) with another part for the miners.
+
+    The owner sets all five parts, so one number does not say where the rest goes. Here, what miners gain comes out of the burned
+    part first, then the recycled part, then the validators' and the owner's in proportion. What miners lose is burned.
+    """
+    burn, recycle, owner, vals, miners = split
+    if share > sum(split) + 1e-9:
+        raise ValueError("miners_share=%g: at most %.4g here, the rest buys service credits of other subnets" % (share, sum(split)))
+    gain = share - miners
+    if gain <= 0:
+        return [burn - gain, recycle, owner, vals, share]
+    part = min(gain, burn)
+    burn, gain = burn - part, gain - part
+    part = min(gain, recycle)
+    recycle, gain = recycle - part, gain - part
+    if gain > 0:
+        left = max(0.0, 1.0 - gain / (owner + vals))
+        owner, vals = owner * left, vals * left
+    return [burn, recycle, owner, vals, share]
 
 
 def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[Metagraph, List[str]]:
@@ -89,18 +117,25 @@ def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[M
         raise ValueError("--set names a setting twice: %s" % ", ".join(n for n in names if [k for k, _ in settings].count(n) > 1))
     if names and m.params.consensus_mode is None:
         raise CannotSimulate(TOO_OLD)
-    p = replace(m.params, **names)
+    p, split = replace(m.params, **{k: v for k, v in names.items() if k != "miners_share"}), m.emission_split
+    if "miners_share" in names:
+        if split is None:
+            raise CannotSimulate("this snapshot does not say how the emission is split; record a new one with `subnetlint snapshot`")
+        split = split_with_miners(split, names["miners_share"])
     if "activity_cutoff" in names and not p.tempo <= p.activity_cutoff <= 50 * p.tempo:
         raise ValueError("activity_cutoff=%d: the chain allows 1 to 50 epochs, here %d to %d blocks" % (p.activity_cutoff, p.tempo, 50 * p.tempo))
     if ("alpha_low" in names or "alpha_high" in names) and not MIN_ALPHA_LOW <= p.alpha_low <= p.alpha_high:
         raise ValueError("alpha_low has to be at least 0.025 and not above alpha_high (now %.3f and %.3f)" % (p.alpha_low / U16, p.alpha_high / U16))
     idle = [n for n in names if (n in ("alpha_low", "alpha_high", "alpha_steepness") and not (p.liquid_alpha and p.yuma3))
-            or (n == "liquid_alpha" and not p.yuma3) or (n not in ("consensus_mode",) and p.consensus_mode == "null")]
-    notes = ["%s is what the subnet has already" % n for n in names if getattr(m.params, n) == names[n]]
+            or (n == "liquid_alpha" and not p.yuma3) or (n not in ("consensus_mode", "miners_share") and p.consensus_mode == "null")]
+    notes = ["%s is what the subnet has already" % n for n in names if _present(m, n) == names[n]]
     if idle:
         need = "Yuma consensus" if p.consensus_mode == "null" else "yuma3 to be on" if not p.yuma3 else "liquid_alpha to be on"
         notes.append("%s changes nothing here: it needs %s" % (" and ".join(idle), need))
-    return replace(m, params=p), notes
+    if split is not None and m.emission_split is not None and split[3] < m.emission_split[3] - 1e-9:
+        notes.append("this takes from the validators' part. The chain refuses a split that leaves them no more than root's share, which is "
+                     "not checked here")
+    return replace(m, params=p, emission_split=split), notes
 
 
 def find_uid(m: Metagraph, who: str) -> int:
@@ -224,6 +259,7 @@ class Forecast:
     weights: Optional[np.ndarray] = None       # the uid's new weights as the epoch counts them, summing to 1
     mechanism: int = 0                         # which mechanism they are for
     null: bool = False                         # does the changed subnet run Null consensus?
+    after: Optional[Metagraph] = None          # the subnet with the changed settings
 
     def clipped(self) -> List[Tuple[int, float, float]]:
         """Where the new weights lose trust: (uid, weight, consensus) for weights above consensus, largest loss first."""
@@ -245,7 +281,7 @@ class Forecast:
         def pair(name: str, u: int) -> Dict[str, float]:
             return {"now": round(float(getattr(b, name)[u]), 6), "changed": round(float(getattr(r, name)[u]), 6)}
 
-        daily = m.alpha_per_day()
+        daily, then = m.alpha_per_day(), (self.after or m).alpha_per_day()
 
         inc = np.flatnonzero((b.incentive > 0) | (r.incentive > 0))
         return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
@@ -253,12 +289,15 @@ class Forecast:
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
                 "dividends_moved": round(float(np.abs(r.dividends - b.dividends).sum() / 2), 6),
                 "alpha_per_day": {"miners": round(daily[0], 1), "validators": round(daily[1], 1)},
+                "alpha_per_day_changed": {"miners": round(then[0], 1), "validators": round(then[1], 1)},
                 "clipped": [{"uid": u, "weight": round(w, 6), "consensus": round(c, 6)} for u, w, c in self.clipped()],
                 "validators": [{"uid": int(u), "hotkey": m.hotkeys[u], "stake_share": round(float(ss[u]), 6),
                                 "votes": bool(r.active_stake[u] > 0), "validator_trust": pair("validator_trust", u),
                                 "dividends": pair("dividends", u)} for u in who],
                 "miners": [{"uid": int(u), "hotkey": m.hotkeys[u], "withheld": u in (m.owner_uids or []),
-                            "incentive": pair("incentive", u)} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
+                            "incentive": pair("incentive", u),
+                            "alpha_per_day": {"now": round(daily[0] * float(b.incentive[u]), 3),
+                                              "changed": round(then[0] * float(r.incentive[u]), 3)}} for u in sorted(inc, key=lambda u: -r.incentive[u])]}
 
 
 def _validators(m: Metagraph, uid: Optional[int] = None) -> List[int]:
@@ -303,9 +342,9 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
                          "be; --current FILE (what your current code would set now) corrects for that")
         row = counted(cur.mechanism(k), uid)
     if settings:
-        cur = replace(cur, params=then.params)
+        cur = replace(cur, params=then.params, emission_split=then.emission_split)
         notes += idle
-        changes += ["%s: %s -> %s" % (k, _shown(k, getattr(m.params, k)), _shown(k, v)) for k, v in settings]
+        changes += ["%s: %s -> %s" % (k, _shown(k, _present(m, k)), _shown(k, v)) for k, v in settings]
     if m.params.commit_reveal and not null:
         notes.append("commit-reveal is on: new weights count once they are revealed, an epoch later or more, and what others have "
                      "committed and not revealed is not included")
@@ -315,7 +354,7 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     elif (m.params.mechanisms or 1) > 1:
         notes.append("the subnet has %d mechanisms and this snapshot has the data of the first only; record a new one" % m.params.mechanisms)
     return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,
-                    changes, notes, uid, epochs, row, k, null)
+                    changes, notes, uid, epochs, row, k, null, cur)
 
 
 def render_forecast(fc: Forecast, limit: int = 12) -> str:
@@ -345,6 +384,9 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
             if pot >= 1:
                 L.append("the dividends are a share of about {:,.0f} alpha a day for all validators and their stakers".format(pot))
         L.append("%.1f%% of incentive and %.1f%% of dividends move to other uids" % (100 * d["miner_incentive_moved"], 100 * d["dividends_moved"]))
+        if d["alpha_per_day"] != d["alpha_per_day_changed"]:
+            L.append("alpha a day: " + ", ".join("%s {:,.0f} -> {:,.0f}".format(d["alpha_per_day"][k], d["alpha_per_day_changed"][k]) % who
+                                                 for k, who in (("miners", "all miners"), ("validators", "validators and their stakers"))))
         cut = [c for c in fc.clipped() if c[1] - c[2] >= 0.0005]             # what shows as 0.000 explains nothing
         if mine and cut and mine["validator_trust"]["changed"] < 0.95:
             L += ["", "WEIGHTS ABOVE CONSENSUS (what is above does not count, and is what lowers trust)"] + ["  " + x for x in _t(cut[:5], [
@@ -362,8 +404,10 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
         ("vtrust", cell("validator_trust", 1, "%.3f")), ("dividend%", cell("dividends", 100, "%.2f"))])]
     miners = d["miners"]
     if changed:
-        miners = sorted(miners, key=lambda r: -abs(r["incentive"]["changed"] - r["incentive"]["now"]))
+        miners = sorted(miners, key=lambda r: (-abs(r["incentive"]["changed"] - r["incentive"]["now"]),
+                                               -abs(r["alpha_per_day"]["changed"] - r["alpha_per_day"]["now"])))
     L += ["", "INCENTIVE (%s)" % ("largest changes" if changed else "top uids")] + ["  " + x for x in _t(miners[:limit], [
         ("uid", mark), ("hotkey", lambda r: r["hotkey"][:10] + ".."), ("incentive%", cell("incentive", 100, "%.2f")),
+        *([("alpha/day", cell("alpha_per_day", 1, "%.1f"))] if m.alpha_per_block and m.emission_split else []),
         ("", lambda r: "burned/recycled" if r["withheld"] else "")])]
     return "\n".join(x.rstrip() for x in L) + "\n"

@@ -15,7 +15,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from subnetlint.forecast import MIN_ALPHA_LOW, forecast, parse_setting
+from subnetlint.forecast import MIN_ALPHA_LOW, check_settings, forecast, parse_setting
 from subnetlint.model import Metagraph
 from subnetlint.sim.epoch import U16, next_epoch_block
 
@@ -36,8 +36,8 @@ FIELDS = webdemo.FIELDS
 
 
 def javascript(jobs):
-    """Results of docs/try/yuma.js, in the order of ``jobs``: (file, settings, epochs)."""
-    given = json.dumps([{"file": f, "settings": dict(s), "epochs": e} for f, s, e in jobs])
+    """Results of docs/try/yuma.js, in the order of ``jobs``: (file, settings, epochs, and what else the runner takes)."""
+    given = json.dumps([dict({"file": f, "settings": dict(s), "epochs": e}, **(more[0] if more else {})) for f, s, e, *more in jobs])
     done = subprocess.run([NODE, os.path.join(ROOT, "tests", "web_run.js")], input=given, stdout=subprocess.PIPE, universal_newlines=True, check=True)
     lines = done.stdout.splitlines()
     assert len(lines) == len(jobs)
@@ -52,7 +52,7 @@ def compare(js, py, where):
         worst = max(worst, diff)
     for bonds, r in zip(js["bonds"], py.mechanisms or [py]):
         full = np.zeros_like(r.bonds)
-        full[js["rows"]] = bonds
+        full[np.ix_(js["rows"], js["cols"])] = bonds
         assert (full == r.bonds).all(), "%s: bonds differ" % where
     return worst
 
@@ -84,6 +84,21 @@ def test_same_results_far_ahead_and_at_the_ends_of_the_slider():
         (57, (("consensus_mode", "yuma"),), 20)] + [(n, (("kappa", k),), 2) for n in (1, 28, 65, 76, 104) for k in (0, 1, 65534, 65535)]]
     for (f, settings, epochs), js in zip(jobs, javascript(jobs)):
         compare(js, forecast(webdemo.unpack(webdemo.read(f)), settings, epochs=epochs).result, (f, settings, epochs))
+
+
+def test_same_split_of_the_emission_on_every_subnet():
+    jobs, want = [], []
+    for f in FILES:
+        m = webdemo.unpack(webdemo.read(f))
+        for x in (0.0, 0.05, 0.41, 0.6, 0.9, 1.0):
+            if x <= sum(m.emission_split):
+                changed = check_settings(m, [("miners_share", x)])[0]
+                assert abs(sum(changed.emission_split) - sum(m.emission_split)) < 1e-9 and min(changed.emission_split) >= 0
+                jobs.append((f, (), 1, {"split": m.emission_split, "miners": x}))
+                want.append(changed.emission_split)
+    assert len(jobs) > 5 * len(FILES)
+    for js, split in zip(javascript(jobs), want):
+        assert np.abs(np.array(js["split"]) - split).max() <= TOLERANCE
 
 
 def test_every_variant_is_among_the_subnets():
@@ -124,6 +139,6 @@ def test_the_page_is_self_contained_and_small():
     names = [os.path.join(PAGE, n) for n in ("index.html", "style.css", "yuma.js", "page.js")]
     text = "".join(open(n, encoding="utf-8").read() for n in names)
     loads = re.findall(r"(?:src|<link[^>]*href)=\"([^\"]+)\"", text) + re.findall(r"url\(([^)]+)\)|@import (.+)", text)
-    assert set(loads) == {"data:,", "style.css", "yuma.js", "page.js", "data/index.js"}
+    assert set(loads) == {"data:,", "style.css", "yuma.js", "page.js"}
     assert not re.search(r"fetch\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML|document\.write|cookie|localStorage", text)
     assert sum(os.path.getsize(n) for n in names + FILES + [os.path.join(PAGE, "data", "index.js")]) < 2_000_000

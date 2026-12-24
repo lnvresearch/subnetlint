@@ -12,7 +12,7 @@
 <body>
 <main>
 <header>
-  <h1>Bittensor subnet check</h1>
+  <div class="brand"><h1>subnetlint: Bittensor subnet check</h1><a href="https://github.com/lnvresearch/subnetlint">Open source, on GitHub</a></div>
   <p class="lede">Pick a subnet. See <b>what is wrong with it</b>, then change a setting and see <b>who would earn more or less</b>.</p>
   <div class="pick">
     <label for="subnet">Subnet</label>
@@ -23,7 +23,7 @@
 </header>
 
 <noscript><p class="card">This page calculates in your browser and needs JavaScript. <a href="../index.html">The overview of all subnets</a> works without it.</p></noscript>
-<p class="card error" id="error" hidden></p>
+<p class="card error" id="error" role="alert" hidden></p>
 
 <div id="content" hidden>
 <section class="card" aria-labelledby="headline">
@@ -34,7 +34,7 @@
   <p class="jump"><a href="#whatif" id="jump">Change a setting of this subnet and see who earns what</a></p>
   <figure id="flow">
     <figcaption id="flowcap"></figcaption>
-    <div class="flows" aria-hidden="true"><span>Here</span><div class="flow" id="flowbar"></div><span>Usual</span><div class="flow usual" id="flowusual"></div></div>
+    <div class="flows" aria-hidden="true"><span>Here</span><div class="flow" id="flowbar"></div><span>Default</span><div class="flow usual" id="flowusual"></div></div>
     <ul class="legend" id="flowlegend"></ul>
   </figure>
   <h3 id="morehead"></h3>
@@ -45,13 +45,18 @@
 <section class="card" aria-labelledby="whatif">
   <h2 class="second" id="whatif">What if this subnet changed a setting?</h2>
   <div class="controls">
+    <div>
+      <label for="miners">Miners' share of the new tokens: <output id="minersout" for="miners"></output></label>
+      <input type="range" id="miners" min="0" max="1" step="0.01">
+      <p class="hint">Set by the owner. Here, what miners gain comes out of the burned part first, then from validators and owner. What they lose is burned.</p>
+    </div>
     <fieldset>
-      <legend>Rules for sharing out the pay</legend>
+      <legend>Rules for sharing it out</legend>
       <div class="segments" id="rules"></div>
       <p class="hint" id="rulehint"></p>
     </fieldset>
     <div>
-      <label for="kappa">Stake that must agree on a vote (kappa): <output id="kappaout" for="kappa"></output></label>
+      <label for="kappa">Stake that must back a vote (kappa): <output id="kappaout" for="kappa"></output></label>
       <input type="range" id="kappa" min="0" max="1" step="0.01">
       <p class="hint" id="kappahint"></p>
     </div>
@@ -65,24 +70,28 @@
     <p class="big" id="answer"></p>
     <p id="answer2"></p>
     <p id="answer3"></p>
+    <p id="warn" hidden></p>
   </div>
-  <p class="key"><span><i class="before"></i>if nothing changes</span><span><i class="after"></i>with your change</span>
+  <p class="hint">A calculation, not a prediction: everybody is assumed to go on voting as before. <a href="#limits" id="tolimits">What this cannot know</a></p>
+  <p class="key" id="key"><span><i class="before"></i>today's settings</span><span><i class="after"></i>with the change</span>
     <button type="button" class="link" id="reset">Back to today's settings</button></p>
-  <div class="lists">
+  <div class="lists" id="lists">
     <div><h3>Validators</h3><p class="hint" id="valpot"></p><ul class="rows" id="validators"></ul></div>
-    <div><h3>Miners</h3><p class="hint" id="minpot"></p><ul class="rows" id="miners"></ul></div>
+    <div><h3>Miners</h3><p class="hint" id="minpot"></p><ul class="rows" id="miners-list"></ul></div>
   </div>
-  <button type="button" class="link" id="all"></button>
+  <button type="button" class="link" id="all"></button> <button type="button" class="link" id="link">Copy a link to this view</button>
 </section>
 
 <section class="card" aria-labelledby="repeat">
   <h2 class="second" id="repeat">Get the same result yourself</h2>
-  <p>Read-only: no wallet, no keys. Needs <a href="https://docs.astral.sh/uv/">uv</a>, nothing else to install.</p>
+  <p>Read-only: no wallet, no keys. With <a href="https://docs.astral.sh/uv/">uv</a> and git there is nothing else to install.</p>
   <p class="cmdlabel">What is wrong with this subnet</p>
   <div class="cmd"><code id="cmdscan"></code><button type="button" data-copy="cmdscan">Copy</button></div>
   <p class="cmdlabel" id="cmdlabel"></p>
   <div class="cmd"><code id="cmdforecast"></code><button type="button" data-copy="cmdforecast">Copy</button></div>
-  <p class="hint">Leave out <code>--block</code> to see the subnet as it is now.</p>
+  <p class="hint">Leave out <code>--block</code> to see the subnet as it is now. The same tool runs
+    <a href="https://github.com/lnvresearch/subnetlint#in-ci">as a GitHub Action</a> that fails when something gets worse,
+    <a href="https://github.com/lnvresearch/subnetlint#in-your-tests-pytest">as a pytest plugin</a> for scoring code, and gives JSON.</p>
 </section>
 
 <section class="card" aria-labelledby="limits">
@@ -90,13 +99,16 @@
   <ul class="plainlist">
     <li><b>Today.</b> This is the chain at one moment: <span id="when2"></span>. The subnet may have changed since.</li>
     <li><b>Why.</b> These are patterns in public data, not accusations. An owner or validator may have good reasons.</li>
-    <li><b>How people react.</b> The preview assumes that everybody keeps voting as they do now, and that stake and miners stay the same.
-      Votes still hidden by commit-reveal are not included.</li>
+    <li><b>How people react.</b> The preview assumes that whoever voted in the last epoch goes on casting the same votes, that the others stay
+      silent, and that stake and miners stay the same. Votes still hidden by commit-reveal are not included.</li>
     <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: the tool recomputed one epoch of all 142 subnets and was never off by
       more than the chain's smallest step (1/65535), and this page is tested to give the tool's numbers for every validator and miner.
       But owners rarely change these settings, so previews of a change have
       <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#do-forecasts-come-true">hardly been tested against history</a>.</li>
-    <li><b>Other settings.</b> Only two are here. The command line previews eight more, and new validator weights.</li>
+    <li><b>Other settings.</b> The command line previews seven more, and new validator weights.
+      It does not check every limit the chain has: a split that leaves validators too little is refused there.</li>
+    <li><b>Who gets a validator's pay.</b> It is shared with its stakers and with root. Stake is counted as consensus counts it, after child keys,
+      so other sites may show other numbers.</li>
   </ul>
 </section>
 </div>
@@ -110,6 +122,5 @@
 </main>
 <script src="yuma.js"></script>
 <script src="page.js"></script>
-<script src="data/index.js"></script>
 </body>
 </html>

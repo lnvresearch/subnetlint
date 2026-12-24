@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-* A page to try it in the browser, `docs/try/`: every subnet of the survey with its findings in plain words, and a preview of Yuma3
-  and kappa. The part of the epoch model it needs is ported to JavaScript; the tests compare it with Python on every subnet and
+* A page to try it in the browser, `docs/try/`: every subnet of the survey with its findings in plain words, and a preview of the miners' share,
+  Yuma3 and kappa. The part of the epoch model it needs is ported to JavaScript; the tests compare it with Python on every subnet and
   with recorded epochs of the chain.
+* `forecast --set miners_share=0.41`: what another miners' share of the new tokens would pay each miner. With a change of settings the
+  forecast now also shows alpha a day.
 * README: a result to reproduce in a minute comes first, with one line per claim; links stay in the repository you are reading.
 * Shorter demo video that opens with the result. The old one showed a one-epoch figure under a caption about twelve epochs.
 

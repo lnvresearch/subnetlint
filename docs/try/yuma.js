@@ -2,7 +2,8 @@
  *
  * Yuma (classic), Yuma3 with and without liquid alpha, Null consensus, and subnets with several mechanisms. The order of the
  * operations is the one of the Python code, so that both round alike. tests/test_web.py runs both on every subnet of the page
- * and compares every uid. Only uids that vote or hold bonds have a row; the Python code has rows of zeros for the others.
+ * and compares every uid. Only uids that vote or hold bonds have a row, and only uids that somebody votes for or holds bonds of
+ * have a column; the Python code has zeros for the others. withMinersShare is split_with_miners in src/subnetlint/forecast.py.
  */
 "use strict";
 
@@ -34,22 +35,30 @@ var Yuma = (function () {
   /* A data file of the page, as arrays. Weights are whole numbers there, in units of 1e-8. */
   function load(d) {
     var n = d.n, rows = Object.keys(d.mechanisms[0].last_update).map(Number).sort(function (a, b) { return a - b; });
+    var cols = [], place = {};
+    function use(j) { if (!(j in place)) { place[j] = 1; cols.push(Number(j)); } }
+    d.mechanisms.forEach(function (x) {
+      [x.weights, x.bonds].forEach(function (t) { Object.keys(t).forEach(function (u) { t[u][0].forEach(use); }); });
+      Object.keys(x.consensus).forEach(use);
+    });
+    cols.sort(function (a, b) { return a - b; });
+    cols.forEach(function (j, k) { place[j] = k; });
     function perUid(x) { var a = zeros(n); Object.keys(x).forEach(function (u) { a[u] = x[u]; }); return a; }
     function perRow(x, unit) {
       return rows.map(function (u) {
-        var a = zeros(n), r = x[u];
-        if (r) r[0].forEach(function (j, k) { a[j] = r[1][k] / unit; });
+        var a = zeros(cols.length), r = x[u];
+        if (r) r[0].forEach(function (j, k) { a[place[j]] = r[1][k] / unit; });
         return a;
       });
     }
     var permit = new Uint8Array(n);
     d.permit.forEach(function (u) { permit[u] = 1; });
     return {
-      n: n, rows: rows, block: d.block, lastEpoch: d.last_epoch, pendingEpoch: d.pending_epoch, owner: d.owner_uid, params: d.params,
-      stake: perUid(d.stake), permit: permit, registeredAt: d.registered_at, split: d.split,
+      n: n, rows: rows, cols: cols, block: d.block, lastEpoch: d.last_epoch, pendingEpoch: d.pending_epoch, owner: d.owner_uid, params: d.params,
+      stake: perUid(d.stake), permit: permit, registeredAt: cols.map(function (j) { return d.registered_at[j]; }), split: d.split,
       mechanisms: d.mechanisms.map(function (x) {
         return { weights: perRow(x.weights, 1e8), bonds: perRow(x.bonds, 1), lastUpdate: rows.map(function (u) { return x.last_update[u]; }),
-                 consensus: perUid(x.consensus) };
+                 consensus: cols.map(function (j) { return x.consensus[j] || 0; }) };
       })
     };
   }
@@ -84,8 +93,10 @@ var Yuma = (function () {
     return clip(lo + sig * (hi - lo), lo, hi);
   }
 
-  /* The arithmetic core. stake: per row, sums to 1; weights: rows sum to 1 or 0; bonds: 0..65535. */
-  function consensusStep(weights, stake, bonds, p, previous, n) {
+  function equal(a, b) { for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return a.length === b.length; }
+
+  /* What the votes alone decide: the same in every epoch until somebody drops out or a new uid starts to count. */
+  function count(weights, stake, p, n) {
     var voting = [], i, j, R = weights.length;
     for (i = 0; i < R; i++) if (stake[i] > 0) voting.push(i);
     var consensus = voting.length ? weightedMedian(share(voting.map(function (i) { return stake[i]; })),
@@ -93,9 +104,15 @@ var Yuma = (function () {
     var clipped = cells(weights, n, function (x, i, j) { return Math.min(x, consensus[j]); });
     var raw = zeros(n);
     for (i = 0; i < R; i++) for (j = 0; j < n; j++) raw[j] += stake[i] * clipped[i][j];
-    var incentive = share(raw), penalty = p.bonds_penalty / U16, alpha = 1 - p.bonds_moving_avg / 1e6;
-    var wb = cells(weights, n, function (x, i, j) { return x + penalty * (clipped[i][j] - x); });
-    var now, pay = zeros(R), part;
+    var penalty = p.bonds_penalty / U16;
+    return { weights: weights, stake: stake, consensus: consensus, incentive: share(raw), trust: clipped.map(sum),
+             wb: cells(weights, n, function (x, i, j) { return x + penalty * (clipped[i][j] - x); }) };
+  }
+
+  /* Bonds and dividends. votes: from count(); bonds: 0..65535. */
+  function consensusStep(votes, bonds, p, previous, n) {
+    var stake = votes.stake, consensus = votes.consensus, incentive = votes.incentive, wb = votes.wb, i, j, R = wb.length;
+    var alpha = 1 - p.bonds_moving_avg / 1e6, now, pay = zeros(R), part;
     if (p.yuma3) {
       var ref = consensus;
       if (p.liquid_alpha && (p.liquid_alpha_mode === "previous" || (p.liquid_alpha_mode === "auto" && p.bonds_penalty === U16))) ref = previous;
@@ -118,7 +135,7 @@ var Yuma = (function () {
       now.forEach(function (row) { for (j = 0; j < n; j++) if (row[j] > top[j]) top[j] = row[j]; });
       now = cells(now, n, function (x, i, j) { return top[j] > 0 ? x / top[j] : x; });
     }
-    return { consensus: consensus, incentive: incentive, dividends: share(pay), validator_trust: clipped.map(sum),
+    return { consensus: consensus, incentive: incentive, dividends: share(pay), validator_trust: votes.trust,
              bonds: cells(now, n, function (x) { return Math.floor(x * U16 + 1e-6); }) };
   }
 
@@ -130,21 +147,21 @@ var Yuma = (function () {
 
   /* Weights an epoch looks at: not on oneself (the owner may), not on uids that registered after the vote. */
   function usableWeights(s, m) {
-    return cells(m.weights, s.n, function (x, i, j) {
-      return (j === s.rows[i] && j !== s.owner) || m.lastUpdate[i] <= s.registeredAt[j] ? 0 : x;
+    return cells(m.weights, s.cols.length, function (x, i, j) {
+      return (s.cols[j] === s.rows[i] && s.cols[j] !== s.owner) || m.lastUpdate[i] <= s.registeredAt[j] ? 0 : x;
     });
   }
 
   /* One mechanism's epoch, with every result per uid. Validators that vote every epoch are assumed to do so again. */
   function runMechanism(s, m, block) {
-    var p = s.params, n = s.n, rows = s.rows, W = usableWeights(s, m), i, r;
-    function perUid(a) { var out = zeros(n); rows.forEach(function (u, i) { out[u] = a[i]; }); return out; }
+    var p = s.params, n = s.n, c = s.cols.length, rows = s.rows, W = usableWeights(s, m), i, r;
+    function perUid(a, uids) { var out = zeros(n); uids.forEach(function (u, i) { out[u] = a[i]; }); return out; }
     if (p.consensus_mode === "null") {
       var first = 0;
       for (i = 1; i < n; i++) if (s.stake[i] > s.stake[first]) first = i;
       var row = W[rows.indexOf(first)], stake = share(s.stake);
-      return { consensus: zeros(n), incentive: row.some(function (x) { return x !== 0; }) ? share(row) : zeros(n).fill(1 / n), dividends: stake,
-               validator_trust: zeros(n), active_stake: stake, bonds: m.bonds };
+      return { consensus: zeros(n), incentive: row.some(function (x) { return x !== 0; }) ? perUid(share(row), s.cols) : zeros(n).fill(1 / n),
+               dividends: stake, validator_trust: zeros(n), active_stake: stake, bonds: m.bonds, next: zeros(c) };
     }
     var regular = regularVoters(s, m);
     var active = share(rows.map(function (u, i) {
@@ -153,11 +170,13 @@ var Yuma = (function () {
       return counts && enough && !silent ? s.stake[u] : 0;
     }));
     var totals = W.map(sum);
-    W = cells(W, n, function (x, i) { return !s.permit[rows[i]] && rows[i] !== s.owner ? 0 : totals[i] > 0 ? x / totals[i] : x; });
-    var bonds = !s.lastEpoch ? m.bonds : cells(m.bonds, n, function (x, i, j) { return s.registeredAt[j] >= s.lastEpoch + 1 ? 0 : x; });
-    r = consensusStep(W, active, bonds, p, m.consensus, n);
-    return { consensus: r.consensus, incentive: r.incentive, dividends: perUid(r.dividends), validator_trust: perUid(r.validator_trust),
-             active_stake: perUid(active), bonds: r.bonds };
+    W = cells(W, c, function (x, i) { return !s.permit[rows[i]] && rows[i] !== s.owner ? 0 : totals[i] > 0 ? x / totals[i] : x; });
+    var bonds = !s.lastEpoch ? m.bonds : cells(m.bonds, c, function (x, i, j) { return s.registeredAt[j] >= s.lastEpoch + 1 ? 0 : x; });
+    var votes = m.votes;
+    if (!votes || !equal(votes.stake, active) || !W.every(function (row, i) { return equal(row, votes.weights[i]); })) votes = count(W, active, p, c);
+    r = consensusStep(votes, bonds, p, m.consensus, c);
+    return { consensus: perUid(r.consensus, s.cols), incentive: perUid(r.incentive, s.cols), dividends: perUid(r.dividends, rows),
+             validator_trust: perUid(r.validator_trust, rows), active_stake: perUid(active, rows), bonds: r.bonds, next: r.consensus, votes: votes };
   }
 
   /* Several mechanisms: stored u16 values, weighted, rounded down after every addition, like the runtime. */
@@ -187,19 +206,31 @@ var Yuma = (function () {
       parts = s.mechanisms.map(function (m) { return runMechanism(s, m, block); });
       s = Object.assign({}, s, { lastEpoch: block, pendingEpoch: null, block: block, mechanisms: s.mechanisms.map(function (m, k) {
         var regular = regularVoters(s, m);
-        return { weights: m.weights, bonds: parts[k].bonds, consensus: parts[k].consensus,
+        return { weights: m.weights, bonds: parts[k].bonds, consensus: parts[k].next, votes: parts[k].votes,
                  lastUpdate: m.lastUpdate.map(function (b, i) { return regular[i] ? Math.min(b + passed, block) : b; }) };
       }) });
     }
     var out = parts.length > 1 ? blend(parts, s.split) : Object.assign({}, parts[0]);
     out.bonds = parts.map(function (r) { return r.bonds; });
+    out.mechanisms = parts;
     return out;
+  }
+
+  /* The owner's split (burned, recycled, owner, validators, miners) with another part for the miners. What they gain comes out of the
+   * burned part first, then the recycled part, then the validators' and the owner's in proportion. What they lose is burned. */
+  function withMinersShare(split, share) {
+    var burn = split[0], recycle = split[1], owner = split[2], vals = split[3], gain = share - split[4], part;
+    if (gain <= 0) return [burn - gain, recycle, owner, vals, share];
+    part = Math.min(gain, burn); burn -= part; gain -= part;
+    part = Math.min(gain, recycle); recycle -= part; gain -= part;
+    if (gain > 0) { var left = Math.max(0, 1 - gain / (owner + vals)); owner *= left; vals *= left; }
+    return [burn, recycle, owner, vals, share];
   }
 
   /* 0.6 -> 39321, a share the way the command line stores it */
   function toU16(x) { return Math.floor(x * U16); }
 
-  return { load: load, run: run, withSettings: withSettings, nextEpochBlock: nextEpochBlock, toU16: toU16, U16: U16 };
+  return { load: load, run: run, withSettings: withSettings, nextEpochBlock: nextEpochBlock, withMinersShare: withMinersShare, toU16: toU16, U16: U16 };
 })();
 
 if (typeof module !== "undefined") module.exports = Yuma;

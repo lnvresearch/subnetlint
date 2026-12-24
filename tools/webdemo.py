@@ -29,7 +29,7 @@ OUT = os.path.join(HERE, os.pardir, "docs", "try", "data")
 FIELDS = ("incentive", "dividends", "validator_trust", "consensus", "active_stake")
 PARAMS = ("tempo", "activity_cutoff", "weights_rate_limit", "commit_reveal", "consensus_mode", "kappa", "yuma3", "bonds_penalty",
           "bonds_moving_avg", "liquid_alpha", "liquid_alpha_mode", "alpha_low", "alpha_high", "alpha_steepness", "stake_threshold")
-USUAL = 0.41                      # the miners' part of the emission unless the owner changes it
+USUAL = 0.41                      # the miners' part of the emission unless the owner changes it (0.41000229 on chain)
 UNIT = 1e8                        # weights in a snapshot have eight decimals
 
 # Which finding a visitor reads first, among those of the same severity.
@@ -68,7 +68,7 @@ def pack(m: Metagraph) -> Dict[str, Any]:
     return {
         "netuid": m.netuid, "name": m.name, "block": m.block, "n": m.n, "last_epoch": m.last_epoch, "pending_epoch": m.pending_epoch,
         "owner_uid": m.owner_uid, "owner_uids": m.owner_uids or [], "params": {k: getattr(m.params, k) for k in PARAMS},
-        "pay": {"miners": round(m.alpha_per_day()[0], 6), "validators": round(m.alpha_per_day()[1], 6), "all": 7200 * (m.alpha_per_block or 0)}, "raters": m.raters().tolist(),
+        "emission_split": m.emission_split, "alpha_per_block": m.alpha_per_block, "raters": m.raters().tolist(),
         "permit": np.flatnonzero(m.validator_permit).tolist(), "stake": {str(u): float(stake[u]) for u in np.flatnonzero(stake)},
         "registered_at": m.registered_at.tolist(), "split": m.mechanism_split,
         "mechanisms": [{"weights": _rows(x.weights, np.flatnonzero(votes).tolist(), UNIT), "bonds": _rows(x.bonds, keep, 1),
@@ -98,7 +98,8 @@ def unpack(d: Dict[str, Any]) -> Metagraph:
         dividends=zero, emission=zero, validator_trust=zero, consensus=one.consensus, validator_permit=permit, active=permit,
         last_update=one.last_update, registered_at=np.asarray(d["registered_at"], dtype=np.int64), weights=one.weights, axons=[None] * n,
         bonds=one.bonds, owner_uid=d["owner_uid"], owner_uids=d["owner_uids"], last_epoch=d["last_epoch"], pending_epoch=d["pending_epoch"],
-        mechanisms=mechs if len(mechs) > 1 else [], mechanism_split=d["split"], params=Params(**d["params"]), name=d["name"])
+        mechanisms=mechs if len(mechs) > 1 else [], mechanism_split=d["split"], params=Params(**d["params"]), name=d["name"],
+        emission_split=d["emission_split"], alpha_per_block=d["alpha_per_block"])
 
 
 def choices(p: Params) -> List[Tuple[Tuple[str, Any], ...]]:
@@ -117,8 +118,10 @@ def _n(x: float) -> str:
 
 
 def _pct(x: float) -> str:
+    """Nearly all is never shown as 100%, and nearly nothing never as 0%."""
     p = 100 * x
-    return "%.0f%%" % p if p >= 9.95 or p == 0 else "%.1f%%" % p if p >= 0.05 else "less than 0.1%"
+    return ("%.0f%%" % p if p == 0 or p > 100 - 1e-6 else "more than 99%" if p >= 99.5 else "%.0f%%" % p if p >= 9.95 else
+            "%.1f%%" % p if p >= 0.095 else "less than 0.1%")
 
 
 def _days(blocks: int) -> str:
@@ -130,97 +133,116 @@ def _many(k: int, one: str, more: Optional[str] = None) -> str:
     return "%s %s" % (_n(k), one if k == 1 else more or one + "s")
 
 
-def plain(f: Finding, m: Metagraph, rep: Report) -> Tuple[str, str, str]:
-    """(headline, the numbers behind it, what to change) for one finding."""
-    d, met, code, miners = f.data, rep.metrics, f.code, m.miners()
-    earned = m.earned()
-    earning, pay = int((earned[miners] > 0).sum()), m.alpha_per_day()[0]
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
+    """(headline, the numbers behind it, what to change) for one finding. ``votes``: each uid's share of the stake that still votes."""
+    d, code, miners, k = f.data, f.code, m.miners(), len(f.uids)
+    earned, pay = m.earned(), m.alpha_per_day()[0]
+    earning = int((earned[miners] > 0).sum())
+    net = float(earned[miners].sum() / earned.sum()) if earned.sum() > 0 else 0.0       # what of the miners' part reaches miners
     aside = m.emission_split[4] if m.emission_split else USUAL
     paid = aside >= 0.0005
-    where = " (in incentive mechanism %d)" % d["mechanism"] if "mechanism" in d else ""
+    part = m.mechanism_split[d["mechanism"]] if "mechanism" in d else 1.0
+    where = " in the contest with %s of the pay" % _pct(part) if "mechanism" in d and part < 0.9995 else ""
     uid = f.uids[0] if f.uids else None
+    v = m.raters()
+    stake = m.stake / max(float(m.stake[v].sum()), 1e-30)
 
     if code == "SL106":
-        burned = "%s of the new tokens %s burned or recycled before anybody is paid." % (_pct(d["burned"]), "are") if d["burned"] >= 0.005 else ""
-        fix = ("Owner: if this is on purpose, say so where miners look; if not, set the miners' share back. "
+        burned = "%s of the new tokens are burned or recycled before anybody is paid." % _pct(d["burned"]) if d["burned"] >= 0.005 else ""
+        fix = ("Owner: if this is on purpose, say so where miners look; if not, raise the miners' share. "
                "Miners: ask before you pay to register.")
-        if not paid:
+        if not paid and earning:
             per_day = USUAL * (m.alpha_per_block or 0) * 7200
-            hope = float(earned[miners].sum() / earned.sum()) if earned.sum() > 0 else 0.0
-            if earning:
-                return ("Miners here compete for nothing.",
-                        "The owner has set the miners' share of new tokens to 0%% (usual: 41%%). %s still %s a score that looks like pay. "
-                        "It is worth 0 alpha a day, instead of about %s with the usual share. %s"
-                        % (_many(earning, "miner"), "holds" if earning == 1 else "hold", _n(per_day * hope), burned), fix)
-            return "Nothing is set aside for miners.", ("The owner has set the miners' share of new tokens to 0%% (usual: 41%%), and no miner earns "
-                                                      "anything. %s" % burned), fix
-        head = "Miners get %s of the new tokens instead of the usual 41%%." % _pct(aside) if d["missing"] > 0.05 else \
-            "%s of the new tokens never reach anybody." % _pct(d["burned"])
-        return head, ("The miners' share is %s, about %s alpha a day for all of them together. %s" % (_pct(aside), _n(pay), burned)).strip(), fix
+            return ("Miners here compete for nothing.",
+                    "The owner has set the miners' share of new tokens to 0%% (default: 41%%). %s still %s a score that looks like pay. It is worth 0 alpha "
+                    "a day. With 41%% it would be worth about %s%s. %s" % (
+                        _many(earning, "miner"), "holds" if earning == 1 else "hold", _n(per_day * net),
+                        " (another %s would go to the owner's own uid and be burned)" % _n(per_day * (1 - net)) if net < 0.995 else "", burned), fix)
+        if not paid:
+            return ("Nothing is set aside for miners.", "The owner has set the miners' share of new tokens to 0%% (default: 41%%), and no miner "
+                    "has a score. %s" % burned, fix)
+        if d["missing"] <= 0.05:
+            return "%s of the new tokens never reach anybody." % _pct(d["burned"]), "They are burned or recycled before anybody is paid.", fix
+        return ("Only %s of the new tokens are set aside for miners." % _pct(aside),
+                ("The default is 41%%. This is about %s alpha a day for all miners together. %s %s" % (
+                    _n(pay), "%s of it goes elsewhere (see the next findings), so %s of the new tokens reach miners." % (_pct(1 - net), _pct(aside * net))
+                    if net < 0.995 else "", burned)).replace("  ", " ").strip(), fix)
     if code == "SL104":
-        own, kept = d["withheld"], d["share"] - d["withheld"]
-        head = "%s of the miners' %s never reaches a miner." % (_pct(d["share"]), "pay" if paid else "score")
+        own, kept, mine = d["withheld"], d["share"] - d["withheld"], [u for u in f.uids if u in (m.owner_uids or [])]
         nums = []
         if own > 0:
-            nums.append("%s lands on the owner's own uid%s, and the chain burns or recycles it%s." % (
-                _pct(own), "" if len(m.owner_uids or []) == 1 else "s", ": about %s alpha a day" % _n(own * pay) if own * pay >= 1 else ""))
+            nums.append("%s lands on %s, and the chain burns or recycles it%s." % (
+                _cap(_pct(own)), "the owner's own uid %d" % mine[0] if len(mine) == 1 else "the owner's own uids",
+                ": about %s alpha a day" % _n(own * pay) if own * pay >= 1 else ""))
         if kept >= 0.005:
-            nums.append("%s goes to other validators." % _pct(kept))
-        if not earning:
-            nums.append("No miner earns anything.")
-        return head, " ".join(nums), (
-            "Burning can be a deliberate choice: then publish how long it will last. If it is not, check which validators vote for these uids.")
+            nums.append("%s goes to other validators." % _cap(_pct(kept)))
+        nums.append("%s." % _many(earning, "miner %s" % ("earns something" if paid else "has a score"),
+                                  "miners %s" % ("earn something" if paid else "have a score")) if earning else
+                    "No miner %s." % ("earns anything" if paid else "has a score"))
+        return _cap("%s of the miners' %s never reaches a miner." % (_pct(d["share"]), "pay" if paid else "score")), " ".join(nums), (
+            "Burning can be a deliberate choice: then publish how long it will last. If it is not, check which validators vote for the owner.")
     if code == "SL105":
-        return ("One validator alone decides what miners earn.",
-                "This subnet runs Null consensus: only the votes of uid %d count, and nobody can correct them. It last voted %s (%s) ago."
-                % (uid, _many(d["age_blocks"], "block"), _days(d["age_blocks"])),
+        return ("One validator alone decides what miners earn%s." % where,
+                "This subnet runs Null consensus: only the votes of uid %d count, and nobody can correct them. It last voted %s (%s) ago%s."
+                % (uid, _many(d["age_blocks"], "block"), _days(d["age_blocks"]), where),
                 "Tell miners who sets the votes, or switch the subnet back to Yuma consensus, where several validators count.")
     if code == "SL201":
+        age = _days(d["max_age_blocks"])
         if m.null_consensus:
-            return ("Pay is decided by votes that are %s old." % _days(d["max_age_blocks"]),
-                    "Uid %d is the only validator that counts, and its last vote is %s blocks old. Those votes still decide what miners earn."
-                    % (uid, _n(d["max_age_blocks"])), "Restart that validator, or let another one decide.")
-        k, long = len(f.uids), _days(d["max_age_blocks"])
+            return ("%s decided by votes that are %s old." % ("Pay is" if part == 1 else _cap("%s of the pay is" % _pct(part)), age),
+                    "Uid %d is the only validator that counts, and its last vote%s is %s blocks old. Those votes still decide what miners earn there."
+                    % (uid, where, _n(d["max_age_blocks"])), "Restart that validator, or let another one decide.")
         return ("%s with %s of the stake %s stopped voting%s." % ("One validator" if k == 1 else "%d validators" % k, _pct(d["stake_share"]),
                                                                   "has" if k == 1 else "have", where),
-                "%s silent for %s. After %s without a vote a validator no longer counts and earns nothing." % (
-                    "It has been" if k == 1 else "The longest has been", long, _days(m.params.activity_cutoff)),
+                "%s silent for %s. After %s without a vote a validator no longer counts, and its pay%s runs out." % (
+                    "It has been" if k == 1 else "The longest has been", age, _days(m.params.activity_cutoff), " there" if where else ""),
                 "Whoever runs %s should check that the validator is up and that sending weights does not fail." % ("it" if k == 1 else "them"))
     if code == "SL101":
-        top, k = d["top1_share"], d["nakamoto"]
-        fix = "Get stake delegated to more validators, or say openly that %s decide%s." % ("one party" if k == 1 else "a few parties", "s" if k == 1 else "")
-        if k == 1:
-            return ("One validator can decide everything alone.", "Uid %d holds %s of the validator stake. Above half, its votes alone set the "
-                    "result as long as it votes; the others' votes are cut down to match." % (uid, _pct(top)), fix)
-        return ("%s validators together can decide everything." % {2: "Two", 3: "Three"}.get(k, str(k)),
-                "They hold more than half of the validator stake; the largest alone has %s." % _pct(top), fix)
+        top, few = d["top1_share"], d["nakamoto"]
+        fix = "Get stake delegated to more validators, or say openly that %s." % ("one party decides" if few == 1 else "a few parties decide")
+        first = int(np.argmax(votes))
+        alone = " Of the stake that still votes, uid %d alone has %s." % (first, _pct(float(votes[first]))) if votes[first] > 0.5 else ""
+        if few == 1:
+            return ("One validator has more say than all others together.",
+                    "Uid %d holds %s of the validator stake. Above half, no miner can get a higher vote than this one validator gives: whatever the others "
+                    "give on top is cut off.%s" % (uid, _pct(top), "" if votes[uid] > 0 else " But it has stopped voting." + alone), fix)
+        return ("%s validators have more say than all others together." % {2: "Two", 3: "Three"}.get(few, str(few)),
+                "They hold more than half of the validator stake; the largest has %s.%s" % (_pct(top), alone), fix)
     if code == "SL102":
-        return ("One miner takes %s of what all miners get." % _pct(d["top1_share"]) if d["top1_share"] > 0.25 else "Only %s." % _many(earning, "miner earns anything", "miners earn anything"),
-                "%s of %s miners %s a share above zero. The largest is uid %d.%s" % (_n(d["earners"]), _n(len(miners)), "has" if d["earners"] == 1 else "have", uid,
-                                                                                  "" if paid else " All of these shares pay nothing at the moment."),
+        first = float(earned[uid] / earned.sum())
+        return (_cap("One miner takes %s of what all miners get." % _pct(d["top1_share"])) if d["top1_share"] > 0.25 else
+                "Only %s." % _many(earning, "miner earns anything", "miners earn anything"),
+                "Uid %d is the largest, and %s of %s miners %s a share above zero.%s%s" % (
+                    uid, _n(d["earners"]), _n(len(miners)), "has" if d["earners"] == 1 else "have",
+                    " Counting what goes to the owner's uid as well, it is %s of the total." % _pct(first) if net < 0.995 else "",
+                    "" if paid else " All of these shares pay nothing at the moment."),
                 "Look at the scoring: curves where the winner takes all, or scores that all hit the maximum, lead to this. It can also be the design.")
     if code == "SL103":
-        return ("One validator gets %s of the validators' pay." % _pct(d["top1_share"]), "It is uid %d, with %s of the validator stake.%s"
-                % (uid, _pct(float(m.stake[uid] / m.stake[m.raters()].sum())), "" if d["top1_share"] < float(m.stake[uid] / m.stake[m.raters()].sum()) + 0.05 else
-                   " When the pay is well above the stake, the others are usually cut down or have stopped voting."), "Check whether the other validators run the current version and vote every epoch.")
+        held = float(stake[uid])
+        return (_cap("One validator gets %s of the validators' pay." % _pct(d["top1_share"])), "It is uid %d, with %s of the validator stake.%s" % (
+            uid, _pct(held), " When the pay is well above the stake, the others are usually cut down or have stopped voting."
+            if d["top1_share"] >= held + 0.05 else ""), "Check whether the other validators run the current version and vote every epoch.")
     if code == "SL202":
-        k = len(f.uids)
-        return ("%s slow to vote%s." % (_many(k, "validator is", "validators are"), where), "%s more than %s old, and an epoch takes %s. %s of the stake."
-                % ("Its last vote is" if k == 1 else "Their last votes are", _days(3 * m.params.tempo), _days(m.params.tempo), _pct(d["stake_share"])), "Vote at least once per epoch.")
+        return ("%s slow to vote%s." % ("One validator is" if k == 1 else "%d validators are" % k, where),
+                "%s more than %s old, and an epoch takes %s. %s the stake." % (
+                    "Its last vote is" if k == 1 else "Their last votes are", _days(3 * m.params.tempo), _days(m.params.tempo),
+                    "It holds %s of" % _pct(d["stake_share"]) if k == 1 else "Together they hold %s of" % _pct(d["stake_share"])), "Vote at least once per epoch.")
     if code == "SL203":
-        k = len(f.uids)
-        return ("%s without a vote%s." % (_many(k, "validator") if k != 1 else "One validator", where),
-                "%s allowed to vote and %s stake (%s of the total), but no weights set." % ("It is" if k == 1 else "They are", "has" if k == 1 else "have",
-                                                                                          _pct(d.get("stake_share", 1.0))),
+        return ("%s without a vote%s." % ("One validator" if k == 1 else "%d validators" % k, where),
+                "%s allowed to vote and %s stake (%s of the total), but no weights set." % (
+                    "It is" if k == 1 else "They are", "has" if k == 1 else "have", _pct(d.get("stake_share", 1.0))),
                 "Check that the validator runs and that sending weights does not fail unnoticed.")
     if code == "SL204":
-        k = len(f.uids)
-        return ("%s with most of the other validators." % _many(k, "validator disagrees", "validators disagree"),
-                "Less than half of what uid %s vote%s for finds a majority, so the rest does not count and costs pay (trust %s)." % (
+        return ("%s with most of the others." % ("One validator disagrees" if k == 1 else "%d validators disagree" % k),
+                "At most half of what uid %s vote%s for finds a majority. The rest does not count and costs pay (trust %s, where 1 is full agreement)." % (
                     ", ".join(map(str, f.uids)), "s" if k == 1 else "", ", ".join("%.2f" % x for x in d["vtrust"])),
                 "Compare the scoring code with the others': an old version or randomness in the scoring is the usual cause.")
     if code == "SL206":
-        k, single, same = len(f.uids), "single target" in f.message, "uniform" in f.message
+        single, same = "single target" in f.message, "uniform" in f.message
         does = "s" if k == 1 else ""
         what = "put%s all weight on a single uid" % does if single and not same else "give%s every miner the same weight" % does if same and not single else \
             "do%s not tell miners apart" % ("es" if k == 1 else "")
@@ -228,29 +250,33 @@ def plain(f: Finding, m: Metagraph, rep: Report) -> Tuple[str, str, str]:
                 "%s %s of the validator stake. Such votes say little about who does good work." % ("It holds" if k == 1 else "Together they hold", _pct(d["stake_share"])),
                 "Look at the scoring step. On a subnet where only the best miner is paid this is normal.")
     if code == "SL301":
-        k, part = len(f.uids), d.get("identical_stake_share", d["stake_share"] if d["min_cosine"] >= 0.999 else 0.0)
-        same = len(d.get("identical_uids", f.uids)) if part else 0
-        head = "%d validators cast practically the same votes%s." % (same, where) if same else "%d validators vote very much alike%s." % (k, where)
-        return (head, "Together they hold %s of the validator stake. This can be copying, one party with several validators, or one shared scoring service."
-                % _pct(part or d["stake_share"]),
+        held = d.get("identical_stake_share", d["stake_share"] if d["min_cosine"] >= 0.999 else 0.0)
+        same = len(d.get("identical_uids", f.uids)) if held else 0
+        return ("%d validators cast practically the same votes%s." % (same, where) if same else "%d validators vote very much alike%s." % (k, where),
+                "Together they hold %s of the validator stake. This can be copying, one party with several validators, or one shared scoring service."
+                % _pct(held or d["stake_share"]),
                 "Find out who runs them. %s checks that differ per validator." % (
                     "Add" if m.params.commit_reveal else "Turn on commit-reveal, so that votes cannot be copied, and add"))
     if code == "SL401":
-        return ("%s of the established miners earn nothing." % _pct(d["share"]), "%s of the %s past their protection period %s no share of the pay."
-                % (_n(d["count"]), _many(int((m.age()[miners] >= m.params.immunity_period).sum()), "miner"), "has" if d["count"] == 1 else "have"),
+        old = int((m.age()[miners] >= m.params.immunity_period).sum())
+        return (_cap("%s of the established miners earn nothing." % _pct(d["count"] / old)), "%s of the %s past their protection period %s no share of the pay."
+                % (_n(d["count"]), _many(old, "miner"), "has" if d["count"] == 1 else "have"),
                 "Check whether the scoring leaves newcomers no chance, or whether the miner software does not work for them.")
     if code == "SL402":
         return ("Many places change hands: %s of all uids are new." % _pct(d["share"]), "They are still inside the protection period of %s blocks (%s)."
                 % (_n(m.params.immunity_period), _days(m.params.immunity_period)), "Compare the protection period and the price of registering with how long scoring takes.")
     if code == "SL404":
-        return ("Many miner places behind few addresses.", "%s %s miner places, with %s of the miners' share." % (
-            _many(d["groups"], "network address serves", "network addresses serve"), _n(d["slots"]), _pct(d["incentive_share"])),
+        return ("Many miner places behind few addresses.", "%s %s miner places, which together get %s of what all miners get." % (
+            _many(d["groups"], "network address serves", "network addresses serve"), _n(d["slots"]), _pct(min(1.0, d["incentive_share"] / net) if net else 0.0)),
             "If the subnet counts on independent miners, limit places per address. Hosting many behind one address can be legitimate.")
     if code == "SL405":
-        return ("%s without an address on record." % _many(earning, "earning miner"), "Validators cannot be calling %s directly." % (
-            "it" if earning == 1 else "them"), "For information. Normal if miners hand in their work in another way.")
+        hidden = sum(1 for u in miners if earned[u] > 0 and not m.axons[u])
+        return ("%s no address on record." % _many(hidden, "miner that earns has", "miners that earn have"), "Validators cannot be calling %s directly." % (
+            "it" if hidden == 1 else "them"), "For information. Normal if miners hand in their work in another way.")
     if code == "SL501":
-        return ("Votes can be read before they count.", "Commit-reveal is off%s." % (", and some validators already vote alike" if f.severity == "medium" else ""),
+        return ("Votes can be read before they count.", "Commit-reveal is off%s.%s" % (
+            ", and some validators already vote alike" if f.severity == "medium" else "",
+            " While only one validator decides, there is little to gain from copying." if m.null_consensus else ""),
                 "Owner: turn on commit-reveal, which hides votes until they can no longer be copied.")
     if code == "SL503":
         return ("Validators may not vote every epoch.", "They have to wait %s blocks between votes, and an epoch has %s." % (_n(m.params.weights_rate_limit), _n(m.params.tempo)),
@@ -259,10 +285,10 @@ def plain(f: Finding, m: Metagraph, rep: Report) -> Tuple[str, str, str]:
         return ("New miners can be thrown out before they are scored.", "They are protected for %s, and an epoch has %s." % (
             _many(m.params.immunity_period, "block"), _n(m.params.tempo)), "Owner: raise the protection period (immunity_period).")
     if code == "SL601":
-        return ("%s far less than %s stake suggests." % (_many(len(f.uids), "validator earns", "validators earn"), "its" if len(f.uids) == 1 else "their"),
+        return ("%s far less than %s stake suggests." % (("One validator earns", "its") if k == 1 else ("%d validators earn" % k, "their")),
                 "Uid %s: less than a quarter of the pay that goes with the stake." % ", ".join(map(str, f.uids)), "Compare its votes with those of the majority.")
     if code == "SL702":
-        return ("The pay is split over %d separate contests." % len(d.get("split", [])), "Their shares: %s." % ", ".join(_pct(x) for x in d.get("split", [])),
+        return ("The miners' pay is split over %d separate contests." % len(d.get("split", [])), "Their shares: %s." % ", ".join(_pct(x) for x in d.get("split", [])),
                 "For information. Validators have to vote in each one that pays.")
     return RULES[code].title + ".", f.message, RULES[code].fix
 
@@ -281,12 +307,12 @@ def flows(m: Metagraph) -> Optional[Dict[str, float]]:
     return {k: round(v, 6) for k, v in out.items()}
 
 
-def findings(rep: Report) -> List[Dict[str, str]]:
+def findings(rep: Report, votes: np.ndarray) -> List[Dict[str, str]]:
     null = rep.metagraph.null_consensus
     order = sorted(rep.findings, key=lambda f: (-sev_rank(f.severity), not (null and f.code == "SL201"), FIRST.index(f.code) if f.code in FIRST else len(FIRST), f.code))
     out = []
     for f in order:
-        head, nums, fix = plain(f, rep.metagraph, rep)
+        head, nums, fix = plain(f, rep.metagraph, votes)
         out.append({"code": f.code, "severity": f.severity, "head": head, "numbers": nums, "fix": fix})
     return out
 
@@ -324,16 +350,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     ms = sorted(map(load_snapshot, glob.glob(os.path.join(a.snapshots, "*.json.gz"))), key=lambda m: m.netuid)
     if not ms or len({m.block for m in ms}) != 1:
         raise SystemExit("need snapshots, all of one block")
-    index = []
+    index: List[List[Any]] = []
+    found: Dict[str, int] = {}
     for m in ms:
         rep, d = lint(m), pack(m)
         same_results(m, unpack(d))
-        d.update(score=rep.score, flows=flows(m), findings=findings(rep))
+        d.update(score=rep.score, flows=flows(m), findings=findings(rep, forecast(m).result.active_stake))
         with open(os.path.join(a.out, "%d.js" % m.netuid), "w", encoding="ascii") as fh:
             fh.write("subnetlintData(%s);\n" % dump(d))
-        index.append([m.netuid, m.name, rep.score, rep.count("high"), d["findings"][0]["head"] if d["findings"] else ""])
+        index.append([m.netuid, m.name, rep.score])
+        for kind in {"%s %s" % (f.code, f.severity) for f in rep.findings}:
+            found[kind] = found.get(kind, 0) + 1
     with open(os.path.join(a.out, "index.js"), "w", encoding="ascii") as fh:
-        fh.write("subnetlintIndex(%s);\n" % dump({"block": ms[0].block, "when": a.when, "subnets": index}))
+        fh.write("subnetlintIndex(%s);\n" % dump({"block": ms[0].block, "when": a.when, "found": found, "subnets": index}))
     print("%d subnets written" % len(ms))
     return 0
 

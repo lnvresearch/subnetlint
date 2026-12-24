@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from subnetlint.cli import main
-from subnetlint.forecast import find_uid, forecast, load_weights, parse_setting, render_forecast, with_weights
+from subnetlint.forecast import find_uid, forecast, load_weights, parse_setting, render_forecast, split_with_miners, with_weights
 from subnetlint.model import save_snapshot
 from subnetlint.sim import synthetic
 
@@ -211,3 +211,32 @@ def test_min_vtrust_has_to_mean_something(m, tmp_path, capsys):
     assert ex.value.code == 1
     assert main(["forecast", "--snapshot", p, "--uid", "0", "--min-vtrust", "0.5", "--set", "consensus_mode=null"]) == 1
     assert "Null consensus" in capsys.readouterr().err
+
+
+def test_another_part_for_the_miners():
+    assert split_with_miners([.76, 0, .18, .06, 0], .41) == pytest.approx([.35, 0, .18, .06, .41])           # out of the burned part
+    assert split_with_miners([.1, .1, .2, .4, .2], .5) == pytest.approx([0, 0, .2 * 5 / 6, .4 * 5 / 6, .5])  # then recycled, then the rest
+    assert split_with_miners([0, 0, .18, .41, .41], .3) == pytest.approx([.11, 0, .18, .41, .3])             # what they lose is burned
+    for share in (0, .2, .41, 1):
+        assert sum(split_with_miners([.1, .1, .2, .4, .2], share)) == pytest.approx(1)
+    with pytest.raises(ValueError, match="at most 0.9"):
+        split_with_miners([0, 0, .1, .4, .4], .95)
+
+
+def test_the_miners_share_changes_pay_and_not_the_votes(m):
+    m.emission_split, m.alpha_per_block = [.41, 0, .18, .41, 0], 1.0
+    fc = forecast(m, [parse_setting("miners_share=0.41")])
+    assert np.array_equal(fc.base.incentive, fc.new.incentive) and np.array_equal(fc.base.dividends, fc.new.dividends)
+    d = fc.to_dict()
+    json.dumps(d)
+    paid = {x["uid"]: x["alpha_per_day"] for x in d["miners"]}
+    top = int(np.argmax(fc.base.incentive))
+    assert paid[top]["now"] == 0
+    assert paid[top]["changed"] == pytest.approx(.41 * 7200 * fc.base.incentive[top], rel=1e-3)
+    assert "all miners 0 -> 2,952" in render_forecast(fc)
+
+
+def test_the_miners_share_needs_a_known_split(m):
+    m.emission_split = None
+    with pytest.raises(ValueError):
+        forecast(m, [("miners_share", .41)])

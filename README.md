@@ -204,7 +204,9 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/git
   ```
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
-  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`.
+  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`.
+  `miners_share=0.41` gives miners that part of the new tokens. What they gain comes out of the burned part first, then the recycled
+  part, then validators and owner in proportion; what they lose is burned. The output then shows alpha a day for each miner.
 * `--epochs N`: bonds build up slowly, so look further ahead to see the full effect on dividends.
 * `--min-vtrust 0.8`: exit with status 2 if your validator would end below that. Useful before deploying scoring code.
 
