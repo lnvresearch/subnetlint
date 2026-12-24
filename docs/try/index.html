@@ -51,7 +51,7 @@
     <div>
       <label for="miners">Share of the new tokens set aside for miners: <output id="minersout" for="miners"></output></label>
       <input type="range" id="miners" min="0" max="1" step="0.01">
-      <p class="hint">Set by the owner. Here, what miners gain comes out of the burned part first, then from validators and owner. What they lose is burned.</p>
+      <p class="hint">Set by the owner. Here, what miners gain comes out of the burned part first, then from validators and owner. What they lose is counted as burned; many owners give it to validators or keep it, which leaves the miners' numbers as they are here.</p>
     </div>
     <fieldset>
       <legend>Rules for sharing it out</legend>
@@ -163,7 +163,9 @@
       silent, and that stake and miners stay the same. Votes still hidden by commit-reveal are not included.</li>
     <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: in December 2026 the tool recomputed one epoch of all 142 subnets and was never off by
       more than the chain's smallest step (1/65535), and this page is tested to give the tool's numbers for every validator and miner.
-      A switch to Yuma3 has been tested on three real cases, <a href="#checked">see above</a>. Another miners' share or kappa has not: owners rarely change them.</li>
+      A switch to Yuma3 has been tested on three real cases, <a href="#checked">see above</a>. Another miners' share has been tested on <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#do-previews-of-a-setting-come-true">all 114 changes of half a year</a>:
+      the total for miners at the second payout was right in 99 of 108, who gets it in 79, and what validators get in only a third, because owners decide that separately.
+      Kappa has not been tested: no subnet changed it.</li>
     <li><b>Other settings.</b> The command line previews seven more, and new validator weights.
       It does not check every limit the chain has: a split that leaves validators too little is refused there.</li>
     <li><b>Who gets a validator's pay.</b> It is shared with its stakers and with root. Stake is counted as consensus counts it, after child keys,

@@ -6,7 +6,7 @@ wrong with it.** Read-only: no wallet, no keys, no TAO.
 ### [Try it in your browser](https://lnvresearch.github.io/subnetlint/try/): pick a subnet, see what is wrong, change a setting
 
 The page says of which day its data are; [once a day they are renewed](docs/ARCHITECTURE.md#new-data-for-the-page-every-day) if every check passes.
-[Every subnet on one page, 23 December 2026](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
+[Every subnet on one page, 23 December 2026](https://lnvresearch.github.io/subnetlint/) · [Demo video](demo/subnetlint-demo.mp4) (72 seconds, data of 23 December 2026) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
 ## A real switch, forecast from the block before
 
@@ -66,7 +66,10 @@ incentive do not show it. The chain's own payout events [confirm it](docs/FINDIN
   by more than 1/65535, the smallest step the chain can store, on any uid. Repeat it on any subnet: `subnetlint replay --netuid N`.
 * **Changes of a setting.** Tested on the three subnets that switched to Yuma3 since July 2026: two first payouts right to 0.01 percentage
   points, one wrong because votes changed. It holds for as long as the others go on voting as before: a day on subnet 27, a few hours on subnet 15.
-  Previews of the miners' share and of kappa are not tested on a real change.
+* **Changes of the miners' share.** Tested on all 114 changes since the setting exists. At the second payout after the change the total for miners
+  was right in 99 of 108 cases, and who gets it in 79 (77 if one simply keeps the last scores); votes change, and after a day it is half. What
+  validators and the owner get is an assumption that was right in about a third, so give all five parts if you know them ([every case](docs/FINDINGS.md#do-previews-of-a-setting-come-true)).
+  A preview of kappa is not tested on a real change: no subnet made one.
 * **Changes of weights: 274 real updates repeated**, most of them from epochs chosen because a validator lost trust. Of 34 real falls in
   trust, 24 were foreseen, with 14 false alarms. Repeat it: `subnetlint backtest --netuid N`. One of them, on subnet 91: trust 1.000
   before, 0.500 forecast, 0.500 on chain; dividends after 12 epochs 5.30% forecast, 5.29% on chain ([files](examples/real-event)).
@@ -206,9 +209,11 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/git
   ```
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
-  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`.
+  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`, `emission_split`.
   `miners_share=0.41` gives miners that part of the new tokens. What they gain comes out of the burned part first, then the recycled
-  part, then validators and owner in proportion; what they lose is burned. The output then shows alpha a day for each miner.
+  part, then validators and owner in proportion; what they lose is counted as burned. Owners mostly give it to validators or keep it, so set
+  all five parts if you know them: `emission_split=0,0,0.18,0.52,0.30` (burned, recycled, owner, validators, miners; the owner can take at most
+  33%, validators 50%). The output then shows alpha a day for each miner.
 * `--epochs N`: bonds build up slowly, so look further ahead to see the full effect on dividends.
 * `--min-vtrust 0.8`: exit with status 2 if your validator would end below that. Useful before deploying scoring code.
 

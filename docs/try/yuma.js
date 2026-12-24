@@ -223,7 +223,7 @@ var Yuma = (function () {
     if (gain <= 0) return [burn - gain, recycle, owner, vals, share];
     part = Math.min(gain, burn); burn -= part; gain -= part;
     part = Math.min(gain, recycle); recycle -= part; gain -= part;
-    if (gain > 0) { var left = Math.max(0, 1 - gain / (owner + vals)); owner *= left; vals *= left; }
+    if (gain > 0) { var left = owner + vals > 0 ? Math.max(0, 1 - gain / (owner + vals)) : 0; owner *= left; vals *= left; }
     return [burn, recycle, owner, vals, share];
   }
 

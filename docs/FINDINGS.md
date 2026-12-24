@@ -105,7 +105,9 @@ zero are left out, because there the validator may simply have stopped voting. T
 
 ## Do previews of a setting come true?
 
-Owners rarely change a setting, so there are few cases. We looked for every subnet that switched to Yuma3 between 8 July and 23 December
+### Yuma3: three cases
+
+We looked for every subnet that switched to Yuma3 between 8 July and 23 December
 2026, in samples of all of today's subnets one week apart (new subnets that start with Yuma3 left out). There are three. For each we
 wrote down the test first, took the state one block before the switch, and compared `forecast --set yuma3=on` with the dividends the
 chain recorded later. The largest validator's share of dividends:
@@ -136,11 +138,68 @@ chain recorded later. The largest validator's share of dividends:
   payouts, a day. On subnet 15 the forecast was 5 points off by the fifth payout, and from the tenth on no better than expecting no change:
   validators changed their votes, and by the 20th payout liquid alpha was on as well.
 * **Three other switches** in the month to 23 December (subnets 23 and 46 to Null consensus, 133 to liquid alpha) came out as forecast, but
-  moved less than 1% of dividends. The miners' share and kappa have not been tested on a real change.
+  moved less than 1% of dividends.
 
 Every row, for all validators, is in [data/switches-2026-12-24.csv](data/switches-2026-12-24.csv). To repeat one:
 `python tools/switchtest.py read 27 9540498 yuma3=on --payouts 1,5,10,20`, or offline, the forecast alone:
 `subnetlint forecast --snapshot examples/real-switch/subnet-27.json.gz --set yuma3=on --epochs 5`.
+
+### The miners' share: 114 cases, and what the preview gets wrong
+
+An owner can say which part of the new tokens goes to miners. We looked for every change of it from 18 June to 24 December 2026, in
+samples of all subnets one week apart. The chain also keeps the block of the owner's last call, so changes that were undone within a week
+are found too. The setting is young: the first call came on 19 October. There were 138 calls on 62 subnets; 114 of them changed the
+miners' share, 86 by 5 points or more. The other 24 changed only other parts, or nothing.
+
+We wrote the test down first: take the subnet one block before the call, give `forecast --set miners_share=` the new share and nothing
+else, and compare with the alpha the chain paid each uid at the 1st, 2nd, 5th and 20th payout after it, until the owner changed the split
+again. *Total right*: the alpha for all miners together is within 1%. *Who gets it right*: at most 5% of the pay goes elsewhere than
+calculated (half the sum of all differences). Two guesses stand beside it: that nothing changes, and that every miner keeps the score of
+the last payout.
+
+| Payout | Cases | Total right | if nothing changed | Who gets it right | if nothing changed | with the last scores |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 114 | 103 | 26 | 95 | 56 | 87 |
+| 2 | 108 | **99** | 17 | **79** | 27 | 77 |
+| 5 | 103 | 96 | 17 | 69 | 26 | 66 |
+| 20 | 94 | 87 | 14 | 49 | 17 | 47 |
+| 2, 5 points or more | 82 | 75 | 7 | 58 | 8 | 56 |
+
+The second payout is the first one that follows the new share alone.
+
+* **The total comes true.** Of the nine misses at the second payout, seven were paid by an older rule of the chain: until block 9334380,
+  on 21 October, miners got the mean of their share and the validators'. Payouts since then follow the share as set, and 98 of 100 were
+  right. In the other two (subnets 134 and 136) no miner had a score one block before the call, so the preview said zero, and then votes
+  came in.
+* **Who gets it depends on the votes,** and knowing the last scores does nearly as well as our calculation: 77 cases against 79. The
+  change moves the pot and not the scores, so this is what one should expect. Of the 29 misses at the second payout, four are only the
+  older rule's total (16, 41, 47, 122). In 21 of the other 25 the votes changed after the call: with the state one block before that
+  payout the same calculation gives the right list. In the last four (7, 98 and twice 116) it does not either. By the 20th payout, about a
+  day, half of the cases are off. On subnets where one miner takes all (3, 43, 47, 73, 98) another winner than calculated makes the list
+  entirely wrong, with the total still right.
+* **Where the rest goes, the preview mostly gets wrong.** One number does not say who pays for a change. The preview assumes that what
+  miners lose is burned. In 63 cuts of more than half a point the owner's own part rose in 32, the validators' in 17, and the burned part
+  in 17; in 6 everything was burned. Over all 114 cases the validators' part was right within a point in 42 and the owner's in 44. So the
+  line about validators' pay in a preview of the miners' share is an assumption, not a forecast. Since this test, `forecast` says so and
+  takes all five parts: `--set emission_split=0,0,0.26,0.41,0.33`.
+* **The first payout after a change is a mix** of both shares, by the block of the call. The four misses there that the older rule does
+  not explain: in three, a part that had been buying service credits of other subnets was set to zero, and what had gathered for it since
+  the last payout went to miners as well; the fourth is subnet 134.
+
+One detail was settled after the first look at the results: amounts below the chain's smallest unit count as zero. Three owners set a
+share of 2^-64, and the preview's 0.0000000000000004 alpha a day against the chain's 0 had counted as a miss.
+
+All 114 cases with every payout, the reason where one could not be compared, and the second calculation for the 29 misses are in
+[data/miners-share-2026-12-24.csv](data/miners-share-2026-12-24.csv). To repeat one: `python tools/switchtest.py split 91 9568784
+--payouts 1,2,5,20`, or offline, the forecast alone: `subnetlint forecast --snapshot examples/real-switch/subnet-91.json.gz --set
+miners_share=0.4`.
+
+### Kappa: no case
+
+No subnet changed kappa in that half year: in 28 weekly samples all of them have the default, 0.5. So the preview of kappa is **not tested on a real
+change**. What is tested is the calculation, at the kappa in force.
+
+### Why Yuma3 moves the pay
 
 **Why the largest validator gains, and why it passes.** Yuma stores bonds that already contain each validator's stake. Yuma3 keeps
 bonds without stake and multiplies by stake when it pays. A switch does not reset the bonds, so for a while stake counts twice. The old bonds
@@ -219,6 +278,9 @@ Commit-reveal is on in all three cases, and a slower reader of one shared scorin
 shows that anyone copied.
 
 ## Corrections to earlier versions of this page
+
+**Published on 24 December, before the test of the miners' share.** This page and the browser page said that owners rarely change the miners'
+share. They had done so 114 times in nine weeks.
 
 **Published with 0.4.0.** The README's example of Yuma3 on subnet 5 gave the 50th payout as if it were the effect, see
 [above](#do-previews-of-a-setting-come-true).

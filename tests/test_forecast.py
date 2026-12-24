@@ -236,6 +236,34 @@ def test_the_miners_share_changes_pay_and_not_the_votes(m):
     assert "all miners 0 -> 2,952" in render_forecast(fc)
 
 
+def test_more_for_miners_where_nothing_is_left_to_take():
+    assert split_with_miners([.59, 0, 0, 0, .41], .9) == pytest.approx([.1, 0, 0, 0, .9])
+    assert split_with_miners([.59, 0, 0, 0, .41], 1.0) == pytest.approx([0, 0, 0, 0, 1])          # not a division by zero, whatever the rounding
+    assert split_with_miners([.59 - 1e-12, 0, 0, 0, .41], 1.0)[2:4] == [0, 0]
+
+
+def test_the_whole_split_can_be_set(m):
+    """An owner who takes from miners rarely burns it, so the other parts can be given too."""
+    m.emission_split, m.alpha_per_block = [0.0, 0.0, 0.18, 0.41, 0.41], 1.0
+    fc = forecast(m, [parse_setting("emission_split=0,0,0.33,0.34,0.33")])
+    assert fc.after.emission_split == [0, 0, .33, .34, .33] and (fc.new.incentive == fc.base.incentive).all()
+    d = fc.to_dict()
+    assert d["changes"] == ["emission_split: 0,0,0.18,0.41,0.41 -> 0,0,0.33,0.34,0.33"]
+    assert (d["alpha_per_day_changed"]["miners"], d["alpha_per_day_changed"]["validators"]) == (2376.0, 2448.0)
+    assert any("no more than root's share" in n for n in d["notes"]) and not any("burned" in n for n in d["notes"])
+    assert any("counted as burned" in n for n in forecast(m, [("miners_share", .33)]).notes)
+    assert not any("counted as burned" in n for n in forecast(m, [("miners_share", .5)]).notes)
+    assert any("4% of the emission is not in the split" in n for n in forecast(m, [parse_setting("emission_split=0,0,0.18,0.41,0.37")]).notes)
+    for bad in ("0,0,0.4,0.2,0.4", "0,0,0.1,0.6,0.3"):
+        with pytest.raises(ValueError, match="at most 33%"):
+            forecast(m, [parse_setting("emission_split=" + bad)])
+    for bad in ("0.41", "0,0,0.5,0.5,0.5", "0,0,0.18,0.41,x", "0,0,-0.1,0.5,0.6", "nan,0,0,0,1"):
+        with pytest.raises(ValueError, match="five numbers"):
+            parse_setting("emission_split=" + bad)
+    with pytest.raises(ValueError, match="set one of them"):
+        forecast(m, [("miners_share", .3), ("emission_split", [0, 0, .33, .34, .33])])
+
+
 def test_the_miners_share_needs_a_known_split(m):
     m.emission_split = None
     with pytest.raises(ValueError):

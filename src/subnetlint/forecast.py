@@ -17,9 +17,10 @@ from .sim.epoch import TOO_OLD, U16, CannotSimulate, EpochResult, counted, next_
 _BOOL = {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}
 SETTINGS = {"kappa": "share", "bonds_penalty": "share", "alpha_low": "share", "alpha_high": "share", "yuma3": "bool",
             "liquid_alpha": "bool", "bonds_moving_avg": "int", "alpha_steepness": "int", "activity_cutoff": "int",
-            "consensus_mode": "mode", "miners_share": "part"}
+            "consensus_mode": "mode", "miners_share": "part", "emission_split": "split"}
 MIN_ALPHA_LOW = 1639            # the runtime's lower bound, 0.025
 STEEPNESS_MAX = 32767           # stored as i16
+OWNER_MAX, VALIDATORS_MAX = 0.33, 0.50          # of the emission; the runtime refuses more
 QUIET_EPOCHS = 3                # validators silent for longer are not expected to follow the market
 
 
@@ -34,13 +35,19 @@ def parse_setting(text: str) -> Tuple[str, Any]:
             return name, _BOOL[val.lower()]
         if kind == "mode":
             return name, {"yuma": "yuma", "null": "null"}[val.lower()]
+        if kind == "split":
+            parts = [float(x) for x in val.split(",")]
+            if len(parts) != 5 or not all(0 <= x <= 1 for x in parts) or sum(parts) > 1 + 1e-6:
+                raise ValueError
+            return name, parts
         num = float(val) if kind in ("share", "part") else int(val)
         if not num >= 0 or (kind in ("share", "part") and num > 1) or (name == "bonds_moving_avg" and num > 1_000_000) or (
                 name == "alpha_steepness" and num > STEEPNESS_MAX):
             raise ValueError
     except (KeyError, ValueError):
         raise ValueError("bad value for %s: %r (%s)" % (name, val, {
-            "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "part": "a number from 0 to 1", "int": "a whole number in range"}[kind]))
+            "bool": "on or off", "mode": "yuma or null", "share": "a number from 0 to 1", "part": "a number from 0 to 1",
+            "split": "burned,recycled,owner,validators,miners: five numbers that add up to 1", "int": "a whole number in range"}[kind]))
     if kind != "share":
         return name, num
     return name, math.ceil(num * U16) if name == "alpha_low" else int(num * U16)        # 0.025 itself is allowed
@@ -79,12 +86,16 @@ def dump_weights(m: Metagraph, uid: int, mechanism: Optional[int] = None) -> Dic
 
 
 def _shown(name: str, value: Any) -> str:
+    if value is not None and SETTINGS[name] == "split":
+        return ",".join("%.4g" % round(x, 6) for x in value)
     if value is None or SETTINGS[name] not in ("share", "part"):
         return str(value)
     return "%.4g" % (value / U16 if SETTINGS[name] == "share" else round(value, 6))
 
 
 def _present(m: Metagraph, name: str) -> Any:
+    if name == "emission_split":
+        return m.emission_split
     return getattr(m.params, name) if name != "miners_share" else None if m.emission_split is None else m.emission_split[4]
 
 
@@ -105,7 +116,7 @@ def split_with_miners(split: Sequence[float], share: float) -> List[float]:
     part = min(gain, recycle)
     recycle, gain = recycle - part, gain - part
     if gain > 0:
-        left = max(0.0, 1.0 - gain / (owner + vals))
+        left = max(0.0, 1.0 - gain / (owner + vals)) if owner + vals > 0 else 0.0
         owner, vals = owner * left, vals * left
     return [burn, recycle, owner, vals, share]
 
@@ -117,18 +128,30 @@ def check_settings(m: Metagraph, settings: Sequence[Tuple[str, Any]]) -> Tuple[M
         raise ValueError("--set names a setting twice: %s" % ", ".join(n for n in names if [k for k, _ in settings].count(n) > 1))
     if names and m.params.consensus_mode is None:
         raise CannotSimulate(TOO_OLD)
-    p, split = replace(m.params, **{k: v for k, v in names.items() if k != "miners_share"}), m.emission_split
+    money, split = [n for n in names if n in ("miners_share", "emission_split")], m.emission_split
+    p = replace(m.params, **{k: v for k, v in names.items() if k not in money})
+    if len(money) > 1:
+        raise ValueError("miners_share is a part of emission_split: set one of them")
+    if money and split is None:
+        raise CannotSimulate("this snapshot does not say how the emission is split; record a new one with `subnetlint snapshot`")
     if "miners_share" in names:
-        if split is None:
-            raise CannotSimulate("this snapshot does not say how the emission is split; record a new one with `subnetlint snapshot`")
         split = split_with_miners(split, names["miners_share"])
+    if "emission_split" in names:
+        split = names["emission_split"]
+        if split[2] > OWNER_MAX + 1e-9 or split[3] > VALIDATORS_MAX + 1e-9:
+            raise ValueError("emission_split: the chain allows the owner at most 33% and validators at most 50%")
     if "activity_cutoff" in names and not p.tempo <= p.activity_cutoff <= 50 * p.tempo:
         raise ValueError("activity_cutoff=%d: the chain allows 1 to 50 epochs, here %d to %d blocks" % (p.activity_cutoff, p.tempo, 50 * p.tempo))
     if ("alpha_low" in names or "alpha_high" in names) and not MIN_ALPHA_LOW <= p.alpha_low <= p.alpha_high:
         raise ValueError("alpha_low has to be at least 0.025 and not above alpha_high (now %.3f and %.3f)" % (p.alpha_low / U16, p.alpha_high / U16))
     idle = [n for n in names if (n in ("alpha_low", "alpha_high", "alpha_steepness") and not (p.liquid_alpha and p.yuma3))
-            or (n == "liquid_alpha" and not p.yuma3) or (n not in ("consensus_mode", "miners_share") and p.consensus_mode == "null")]
+            or (n == "liquid_alpha" and not p.yuma3) or (n not in ("consensus_mode", "miners_share", "emission_split") and p.consensus_mode == "null")]
     notes = ["%s is what the subnet has already" % n for n in names if _present(m, n) == names[n]]
+    if "miners_share" in names and names["miners_share"] < m.emission_split[4] - 1e-9:
+        notes.append("what miners lose is counted as burned. Owners mostly give it to validators or to themselves instead: to preview that, set all "
+                     "parts with emission_split=burned,recycled,owner,validators,miners")
+    if "emission_split" in names and sum(split) < 1 - 1e-6:
+        notes.append("%.4g%% of the emission is not in the split: it would buy service credits of other subnets" % (100 * (1 - sum(split))))
     if idle:
         need = "Yuma consensus" if p.consensus_mode == "null" else "yuma3 to be on" if not p.yuma3 else "liquid_alpha to be on"
         notes.append("%s changes nothing here: it needs %s" % (" and ".join(idle), need))

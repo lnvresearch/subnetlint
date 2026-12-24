@@ -41,7 +41,8 @@ wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-ver
   same number. [Limits and every row](FINDINGS.md#do-forecasts-come-true). Repeat it: `subnetlint backtest --netuid N`.
 * **Settings are tested on real switches.** Three subnets went to Yuma3 between July and December 2026. From the block before, the forecast
   of the first payout was right to 0.01 percentage points on two (subnet 27: largest validator 46.7% before, 78.31% forecast, 78.32% on chain) and wrong on the
-  third. [Table and limits](FINDINGS.md#do-previews-of-a-setting-come-true).
+  third. All 114 changes of the miners' share were tested as well: at the second payout the total for miners was right in 99 of 108 cases, who gets it in 79.
+  Keeping the last scores does as well for the second number (77), and what validators get was right in only a third. [Tables and limits](FINDINGS.md#do-previews-of-a-setting-come-true).
 * **It changed because of that test.** The first version compared new weights with what others had on chain, and cried wolf on
   most good updates. The test on past epochs showed it, and `--current` is the fix.
 * **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the

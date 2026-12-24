@@ -10,6 +10,11 @@
 * **Previews of a setting are tested on real switches.** Three subnets went to Yuma3 since July. From the block before, `forecast --set
   yuma3=on` gives the first payout to 0.01 percentage points on two of them and misses the third
   ([table](docs/FINDINGS.md#do-previews-of-a-setting-come-true)). `tools/switchtest.py` repeats it; one case is in `examples/real-switch`.
+* **The preview of the miners' share is tested, on all 114 changes of half a year.** At the second payout the total was right in 99 of 108 cases,
+  who gets it in 79. It also showed what the preview gets wrong: owners mostly do not burn what miners lose. `forecast` now says so, and
+  `--set emission_split=0,0,0.26,0.41,0.33` takes all five parts. `tools/switchtest.py split` repeats a case. Kappa stays untested: nobody changed it.
+* A preview of the miners' share no longer fails where owner and validators get nothing. Numbers and names that a node cuts short are refused
+  instead of being read as smaller ones.
 * **Corrected: Yuma3 on subnet 5.** The README said that it takes the largest validator from 75% to 86% of dividends. That was the 50th payout of
   a swing: 97% at the first, 75% again after 120. `forecast` now says so when a change switches between Yuma and Yuma3.
 * The page looks up to 150 payouts ahead instead of 50, says in words what was changed, why a validator's votes are not counted and how the
