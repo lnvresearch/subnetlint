@@ -3,6 +3,8 @@
 **See what new weights or settings would do to a live Bittensor subnet before you change them, and find out what is already wrong
 with it.** Read-only: no wallet, no keys, no TAO.
 
+**[Try it in your browser: pick a subnet, see what is wrong, change a setting](https://lnvresearch.github.io/subnetlint/try/)**
+
 **[Every subnet on one page, in your browser](https://lnvresearch.github.io/subnetlint/)** · [Demo video](demo/subnetlint-demo.mp4) (90 seconds) · [Findings](docs/FINDINGS.md) · [All 26 rules](docs/METRICS.md)
 
 ## Try it in a minute

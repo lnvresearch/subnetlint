@@ -1,0 +1,13 @@
+/* Runs the page's calculation outside a browser for tests/test_web.py: jobs in on stdin, one JSON line per result out. */
+"use strict";
+const fs = require("fs"), path = require("path");
+const Yuma = require(path.join(__dirname, "..", "docs", "try", "yuma.js"));
+
+const loaded = {};
+for (const job of JSON.parse(fs.readFileSync(0, "utf8"))) {
+  if (!loaded[job.file]) global.subnetlintData = (d) => { loaded[job.file] = Yuma.load(d); }, (0, eval)(fs.readFileSync(job.file, "ascii"));
+  const r = Yuma.run(Yuma.withSettings(loaded[job.file], job.settings), job.epochs);
+  const out = { rows: loaded[job.file].rows, bonds: r.bonds.map((m) => m.map((row) => Array.from(row))) };
+  for (const k of ["incentive", "dividends", "validator_trust", "consensus", "active_stake"]) out[k] = Array.from(r[k]);
+  fs.writeSync(1, JSON.stringify(out) + "\n");
+}

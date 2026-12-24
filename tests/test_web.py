@@ -1,0 +1,129 @@
+"""The browser page docs/try/ calculates what the Python code calculates, on every subnet it shows.
+
+The tolerance was fixed before the first comparison: every share within 1e-9 for every uid, which is 15,000 times finer than
+the smallest step the chain can store, and bonds equal as whole numbers.
+"""
+import glob
+import gzip
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from subnetlint.forecast import MIN_ALPHA_LOW, forecast, parse_setting
+from subnetlint.model import Metagraph
+from subnetlint.sim.epoch import U16, next_epoch_block
+
+TOLERANCE = 1e-9
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
+PAGE = os.path.join(ROOT, "docs", "try")
+FILES = sorted(glob.glob(os.path.join(PAGE, "data", "[0-9]*.js")))
+NODE = shutil.which("node")
+if not FILES:
+    pytest.skip("the page is in the repository, not in the source package", allow_module_level=True)
+if not NODE and not os.environ.get("CI"):
+    pytest.skip("needs node", allow_module_level=True)
+
+spec = importlib.util.spec_from_file_location("webdemo", os.path.join(ROOT, "tools", "webdemo.py"))
+webdemo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(webdemo)
+FIELDS = webdemo.FIELDS
+
+
+def javascript(jobs):
+    """Results of docs/try/yuma.js, in the order of ``jobs``: (file, settings, epochs)."""
+    given = json.dumps([{"file": f, "settings": dict(s), "epochs": e} for f, s, e in jobs])
+    done = subprocess.run([NODE, os.path.join(ROOT, "tests", "web_run.js")], input=given, stdout=subprocess.PIPE, universal_newlines=True, check=True)
+    lines = done.stdout.splitlines()
+    assert len(lines) == len(jobs)
+    return map(json.loads, lines)
+
+
+def compare(js, py, where):
+    worst = 0.0
+    for k in FIELDS:
+        diff = float(np.abs(np.array(js[k]) - getattr(py, k)).max())
+        assert diff <= TOLERANCE, "%s: %s differs by %g" % (where, k, diff)
+        worst = max(worst, diff)
+    for bonds, r in zip(js["bonds"], py.mechanisms or [py]):
+        full = np.zeros_like(r.bonds)
+        full[js["rows"]] = bonds
+        assert (full == r.bonds).all(), "%s: bonds differ" % where
+    return worst
+
+
+def test_the_page_has_every_subnet_of_the_survey():
+    index = webdemo.read(os.path.join(PAGE, "data", "index.js"))
+    assert len(FILES) == 142 and sorted(s[0] for s in index["subnets"]) == sorted(int(os.path.basename(f)[:-3]) for f in FILES)
+
+
+@pytest.mark.parametrize("part", range(6))
+def test_same_results_as_python_on_every_subnet(part):
+    jobs = []
+    for f in FILES[part::6]:
+        p = webdemo.unpack(webdemo.read(f)).params
+        for rules in webdemo.choices(p):
+            null = p.consensus_mode == "null" and not rules
+            for kappa in ("",) if null else ("", "kappa=0.3", "kappa=0.8"):
+                settings = rules + ((parse_setting(kappa),) if kappa else ())
+                jobs += [(f, settings, e) for e in ((1, 4) if not kappa else (1,))]
+    for (f, settings, epochs), js in zip(jobs, javascript(jobs)):
+        m = webdemo.unpack(webdemo.read(f))
+        compare(js, forecast(m, settings, epochs=epochs).result, "subnet %d %s %d epochs" % (m.netuid, settings, epochs))
+
+
+def test_same_results_far_ahead_and_at_the_ends_of_the_slider():
+    by = {int(os.path.basename(f)[:-3]): f for f in FILES}
+    jobs = [(by[n], s, e) for n, s, e in [
+        (60, (("yuma3", True),), 50), (5, (("yuma3", True),), 50), (44, (("yuma3", True),), 20), (106, (("yuma3", False),), 50), (2, (), 50),
+        (57, (("consensus_mode", "yuma"),), 20)] + [(n, (("kappa", k),), 2) for n in (1, 28, 65, 76, 104) for k in (0, 1, 65534, 65535)]]
+    for (f, settings, epochs), js in zip(jobs, javascript(jobs)):
+        compare(js, forecast(webdemo.unpack(webdemo.read(f)), settings, epochs=epochs).result, (f, settings, epochs))
+
+
+def test_every_variant_is_among_the_subnets():
+    ps = [webdemo.unpack(webdemo.read(f)) for f in FILES]
+    seen = {(m.params.consensus_mode, m.params.yuma3, m.params.liquid_alpha, bool(m.mechanisms)) for m in ps}
+    assert {("yuma", False, False, False), ("yuma", True, False, False), ("yuma", True, True, False), ("yuma", False, False, True),
+            ("yuma", True, False, True)} <= seen
+    assert any(s[0] == "null" for s in seen) and all(m.params.alpha_low >= MIN_ALPHA_LOW for m in ps if m.params.liquid_alpha)
+
+
+@pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(ROOT, "tests", "fixtures", "epoch-sn*.json.gz"))), ids=os.path.basename)
+def test_the_javascript_matches_what_the_chain_stored(path, tmp_path):
+    with gzip.open(path) as fh:
+        d = json.load(fh)
+    m, after = Metagraph.from_dict(d), d["after"]
+    assert next_epoch_block(m) == after["block"]
+    f = tmp_path / "one.js"
+    f.write_text("subnetlintData(%s);\n" % webdemo.dump(webdemo.pack(m)))
+    js = next(javascript([(str(f), (), 1)]))
+    for name, tol in ((("incentive", 1),) if not m.mechanisms else ()) + (("consensus", 1), ("validator_trust", 1), ("dividends", 2)):
+        diff = np.abs(np.floor(np.array(js[name]) * U16 + 1e-6) - np.array(after[name]))
+        assert diff.max() <= tol, "%s: uid %d is off by %d/65535" % (name, diff.argmax(), diff.max())
+
+
+def test_every_finding_is_explained_and_no_text_is_broken():
+    seen = set()
+    for f in FILES:
+        d = webdemo.read(f)
+        assert d["findings"] and abs(sum(d["flows"].values()) - 1) < 1e-4
+        for x in d["findings"]:
+            seen.add(x["code"])
+            for text in (x["head"], x["numbers"], x["fix"]):
+                assert text and text == text.strip() and text.endswith((".", "!")) and not re.search(r"  |\.\.|%[sd]|nan|None|\b0 validators|{", text), (d["netuid"], x)
+    assert len(seen) >= 16
+
+
+def test_the_page_is_self_contained_and_small():
+    names = [os.path.join(PAGE, n) for n in ("index.html", "style.css", "yuma.js", "page.js")]
+    text = "".join(open(n, encoding="utf-8").read() for n in names)
+    loads = re.findall(r"(?:src|<link[^>]*href)=\"([^\"]+)\"", text) + re.findall(r"url\(([^)]+)\)|@import (.+)", text)
+    assert set(loads) == {"data:,", "style.css", "yuma.js", "page.js", "data/index.js"}
+    assert not re.search(r"fetch\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML|document\.write|cookie|localStorage", text)
+    assert sum(os.path.getsize(n) for n in names + FILES + [os.path.join(PAGE, "data", "index.js")]) < 2_000_000

@@ -18,6 +18,7 @@
                                   cli.py  (scan, forecast, weights, snapshot, list, survey, sim, replay, backtest, explain, archive)
 
  tools/crosscheck.py: imports none of the above; recomputes a survey's main figures from the runtime's own calls
+ tools/webdemo.py: snapshots -> docs/try/data/, one file per subnet; docs/try/yuma.js repeats sim/epoch.py for the settings that page has
 ```
 
 ## Design choices
