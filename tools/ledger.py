@@ -314,14 +314,14 @@ def cells(r: Dict[str, Any], k: int) -> str:
     p = r["payouts"].get(str(k))
     if p is None or "note" in p:
         why = p["note"] if p else r.get("ended") or "not there yet"
-        return '<td class="open" colspan="2">%s</td>' % html.escape(why)
+        return '<td class="open">%s</td>' % html.escape(why[:1].upper() + why[1:])
     if r["what"] == "miners_share":
-        a = "{:,.0f}<small>chain {:,.0f} alpha a day</small>".format(p["forecast"], p["chain"])
-        b = "%s<small>last scores: %s</small>" % (pct(p["misplaced"]), pct(p["misplaced_with_last_scores"]))
+        x = "%s went elsewhere<small>simple guess: %s</small><small>all miners: {:,.0f} alpha a day,<br>chain {:,.0f}</small>".format(p["forecast"], p["chain"]) % (
+            pct(p["misplaced"]), pct(p["misplaced_with_last_scores"]))
     else:
-        a = "%s<small>chain %s, uid %d</small>" % (pct(p["forecast"], 2), pct(p["chain"], 2), p["uid"])
-        b = "%s<small>no change: %s</small>" % (pct(p["off"], 2), pct(p["off_if_nothing_changed"], 2))
-    return '<td>%s</td><td class="%s"><b>%s</b> %s</td>' % (a, "right" if p["right"] else "wrong", "right" if p["right"] else "miss", b)
+        x = "off by %s<small>simple guess: %s</small><small>uid %d: %s, chain %s</small>" % (
+            pct(p["off"], 2), pct(p["off_if_nothing_changed"], 2), p["uid"], pct(p["forecast"], 2), pct(p["chain"], 2))
+    return '<td class="%s"><b>%s</b> %s</td>' % ("right" if p["right"] else "wrong", "Right:" if p["right"] else "Miss:", x)
 
 
 def summary(rows: List[Dict[str, Any]]) -> str:
@@ -340,7 +340,7 @@ def summary(rows: List[Dict[str, Any]]) -> str:
 def table(rows: List[Dict[str, Any]]) -> str:
     if not rows:
         return "<p>No owner has changed one of these settings since the first forecast was committed. The first rows appear here within a day of a change.</p>"
-    head = "<tr><th>Subnet</th><th>Change</th><th>Forecast committed before it</th>%s</tr>" % "".join('<th colspan="2">Payout %d</th>' % k for k in PAYOUTS)
+    head = "<tr><th>Subnet</th><th>Change</th><th>Forecast committed</th>%s</tr>" % "".join('<th>Payout %d</th>' % k for k in PAYOUTS)
     out = []
     for r in sorted(rows, key=lambda r: (-r["block"], r["netuid"])):
         out.append("<tr><th>%d<small>%s</small></th><td>%s: %s &rarr; %s<small>block %d, %s</small></td><td><a href=\"%s\">block %d</a><small>%s earlier</small></td>%s</tr>" % (

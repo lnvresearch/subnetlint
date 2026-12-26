@@ -81,7 +81,7 @@ def test_a_miss_is_a_miss():
     assert got["total_right"] and not got["right"] and not got["right_with_last_scores"] and got["misplaced"] > 0.9
     row = dict(change, name="<b>x</b>", time=T0 + 10800, committed=T0, forecast=5, payouts={"2": got})
     text = ledger.table([row]) + ledger.summary([row])
-    assert "miss" in text and "&lt;b&gt;x" in text and "<b>x" not in text and "<b>0 of 1</b>" in text and "41% &rarr; 40%" in text and "3 h earlier" in text
+    assert "Miss:" in text and "Right:" not in text and "&lt;b&gt;x" in text and "<b>x" not in text and "<b>0 of 1</b>" in text and "41% &rarr; 40%" in text and "3 h earlier" in text
 
 
 # ---- a small chain, and a branch with a history ---------------------------------------------------------------------------
