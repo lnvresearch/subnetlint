@@ -146,6 +146,22 @@ def test_a_good_day(node, tmp_path):
     assert node.most == 1 and len(node.asked) < 12 * (len(IDS) + 2)
 
 
+def test_the_forecasts_of_the_day(node, tmp_path):
+    (tmp_path / "book").mkdir()
+    run(node, tmp_path, forecasts=str(tmp_path / "book"))
+    with open(str(tmp_path / "book" / ("%d.json" % BLOCK)), encoding="ascii") as fh:
+        d = json.load(fh)
+    assert (d["block"], d["time"], d["payouts"]) == (BLOCK, NOW, [1, 2, 20]) and sorted(map(int, d["subnets"])) == IDS
+    assert d["subnets"]["1"]["set"]["yuma3"] is True and d["subnets"]["1"]["if"]["yuma3"]["to"] is False
+
+
+def test_no_forecasts_from_a_bad_day(node, tmp_path):
+    (tmp_path / "book").mkdir()
+    with pytest.raises(refresh.Stop):
+        run(node, tmp_path, before=published(range(1, 40)), forecasts=str(tmp_path / "book"))
+    assert not os.listdir(str(tmp_path / "book"))
+
+
 def test_the_node_is_down(node, tmp_path):
     node.server.shutdown()
     node.server.server_close()

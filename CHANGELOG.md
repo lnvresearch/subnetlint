@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **[A forecast ledger](https://lnvresearch.github.io/subnetlint/ledger/).** The daily refresh now commits, for every subnet, what each miner and validator would get if
+  the owner changed the miners' share or switched Yuma3, liquid alpha or Null consensus. When an owner does, the forecast that was committed before is
+  compared with the 1st, 2nd and 20th payout, beside a simple guess. Misses stay ([rules](docs/ARCHITECTURE.md#the-forecast-ledger)).
+
 ## 0.5.0 (2026-12-26)
 
 * A page to try it in the browser, `docs/try/`: every subnet of the survey with its findings in plain words, and a preview of the miners' share,

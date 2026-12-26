@@ -1,15 +1,16 @@
 # Once a day, and after a change to the page: read every subnet from a public node, build the site with the new data, check it, and publish it.
 #
 # If anything fails, nothing is published: GitHub Pages goes on serving the last site that passed, and the page shows the date of its data.
-# Nothing is committed. The site travels from one job to the next as an artifact that is deleted after a day, so the history of the
-# repository does not grow. Needs Settings > Pages > Source: GitHub Actions. No secrets.
+# The branch "main" is never written to. The site travels from one job to the next as an artifact that is deleted after a day. What is
+# committed, to the branch "ledger", are the day's forecasts and the comparison of older ones with the chain (tools/ledger.py).
+# Needs Settings > Pages > Source: GitHub Actions. No secrets.
 name: refresh
 on:
   schedule:
     - cron: "23 4 * * *"          # not on the hour, when GitHub starts most schedules late
   push:                           # a change to the page goes out without waiting for the night
     branches: [main]
-    paths: ["docs/try/*", ".github/workflows/refresh.yml"]
+    paths: ["docs/try/*", "docs/ledger/*", "tools/ledger.py", ".github/workflows/refresh.yml"]
   workflow_dispatch:
     inputs:
       publish:
@@ -29,20 +30,30 @@ jobs:
   build:
     if: github.repository == 'lnvresearch/subnetlint'        # copies of the repository leave the node alone
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 130
     permissions:
       contents: read
     env:
       PYTHONPATH: src
+    outputs:
+      ledger: ${{ steps.ledger.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
         with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          ref: ledger
+          path: ledger
+          fetch-depth: 0            # when each forecast was committed is in the history
           persist-credentials: false
       - name: Install numpy and pytest
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r tools/refresh-requirements.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: No forecast was changed after its commit
+        run: python tools/ledger.py check ledger
       - name: Fetch the list of what is published now
         run: |
           if [ "$FROM_REPOSITORY" = true ]; then cp docs/try/data/index.js published.js; exit; fi
@@ -51,18 +62,71 @@ jobs:
         env:
           FROM_REPOSITORY: ${{ inputs.from_repository }}
       - name: Read all subnets and check them
-        run: python tools/refresh.py site --previous published.js
+        run: python tools/refresh.py site --previous published.js --forecasts ledger/forecasts
       - name: Test the page with the new data
         run: pytest -q -p no:cacheprovider tests/test_web.py
         env:
           SUBNETLINT_SITE: site
+      - name: Compare older forecasts with what the owners and the chain did since
+        continue-on-error: true     # what the node does not give today is asked for tomorrow
+        run: python tools/ledger.py score ledger
+      - id: ledger
+        name: Put the rows into the page of the ledger
+        run: |
+          file=$(git -C ledger ls-files --others -- forecasts)
+          python tools/ledger.py page ledger site/ledger/index.html "ledger/$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git -C ledger rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a        # v7.0.1
+        with:
+          name: ledger
+          path: |
+            ledger/rows.json
+            ledger/${{ steps.ledger.outputs.file }}
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf        # v5.0.1
         with:
           path: site
           retention-days: 1
 
-  publish:
+  # The day's forecasts go into the history before anybody can know what the owners do next. The commit is made through GitHub's interface, so
+  # GitHub sets its time and signs it.
+  record:
     needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c        # v8.0.1
+        with:
+          name: ledger
+      - name: Commit them to the branch "ledger"
+        run: |
+          set -euo pipefail
+          git="repos/$GITHUB_REPOSITORY/git" file=$(echo forecasts/*.json)
+          head=$(gh api "$git/ref/heads/ledger" --jq .object.sha)
+          if [ "$head" != "$MADE_FROM" ]; then echo "::error::The ledger has moved on since these rows were made"; exit 1; fi
+          jq -n --arg base "$(gh api "$git/commits/$head" --jq .tree.sha)" --arg file "$file" --rawfile forecasts "$file" --rawfile rows rows.json \
+            '{base_tree: $base, tree: [{path: $file, mode: "100644", type: "blob", content: $forecasts}, {path: "rows.json", mode: "100644", type: "blob", content: $rows}]}' > tree.json
+          tree=$(gh api "$git/trees" --input tree.json --jq .sha)
+          commit=$(gh api "$git/commits" -f message="Forecasts from block $(basename "$file" .json)" -f tree="$tree" -f "parents[]=$head" --jq .sha)
+          gh api -X PATCH "$git/refs/heads/ledger" -f sha="$commit" -F force=false --jq .object.sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MADE_FROM: ${{ needs.build.outputs.ledger }}
+      - name: Enter the file in the public log of Sigstore as well, which has its own clock
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8        # v4.2.2
+        with:
+          subject-path: forecasts/*.json
+
+  publish:
+    needs: [build, record]
     if: github.event_name != 'workflow_dispatch' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15

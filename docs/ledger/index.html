@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Forecast ledger: what subnetlint said before Bittensor subnet owners changed a setting</title>
+<meta name="description" content="Forecasts for every Bittensor subnet, committed every day before anybody changes a setting, and compared with what the chain paid. Misses included.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../try/style.css">
+<style>
+  .wide { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 18px 8px 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+  tr:first-child > * { border-top: 0; }
+  td small, th small { display: block; color: var(--mute); font-size: 13px; font-weight: 400; }
+  .wide td { white-space: nowrap; }
+  .right b { color: var(--owner); } .wrong b { color: var(--high); } .open { color: var(--mute); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><h1>subnetlint: forecast ledger</h1><a href="../try/">Try the forecast on any subnet</a></div>
+  <h2>Written down before it happened</h2>
+  <p class="lede">Once a day, subnetlint commits a forecast for every Bittensor subnet: what each miner and validator would get if the owner changed a
+    setting tomorrow. When an owner does, that forecast is compared with what the chain paid. Misses stay in the table.</p>
+</header>
+
+<section class="card" aria-labelledby="rows">
+  <h2 class="second" id="rows">What came of them</h2>
+<!-- rows -->
+<p>This copy has no rows. <a href="https://lnvresearch.github.io/subnetlint/ledger/">The published page</a> gets them once a day.</p>
+<!-- /rows -->
+</section>
+
+<section class="card" aria-labelledby="rules">
+  <h2 class="second" id="rules">How a row is judged</h2>
+  <p>These rules were committed before the first row.</p>
+  <ul class="plainlist">
+    <li><b>What is forecast.</b> For every subnet, each uid's part of the pay at the 1st, 2nd and 20th payout, in five cases: nothing changes, the miners' share
+      changes, and Yuma3, liquid alpha or Null consensus is switched.</li>
+    <li><b>The miners' share.</b> Nobody can know which number an owner will set, so it is filled in afterwards, together with the block of the
+      change. That makes the total for all miners the easy part. "Right" is about who gets it: at most 5% of the pay went to other uids than forecast.
+      The simple guess beside it is that every miner keeps its last score. On <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#the-miners-share-114-cases-and-what-the-preview-gets-wrong">114 earlier changes</a>
+      that guess did almost as well as the forecast.</li>
+    <li><b>The switches.</b> "Right" means that every validator with 1% of the validators' pay or more came within 1 percentage point. The simple guess is
+      that nothing changes.</li>
+    <li><b>Which forecast counts.</b> The newest one whose commit GitHub had before the block of the change was made. Files are added and never edited:
+      <a href="https://github.com/lnvresearch/subnetlint/commits/ledger/forecasts">the history of the branch</a> shows it, and
+      <code>python tools/ledger.py check</code> tests it.</li>
+    <li><b>Which changes count.</b> All that the chain has a record of, also those undone the same day. The miners' share has to move by at least 0.05 points. If
+      the setting changes again before a payout, or something cannot be compared, the row stays and says so.</li>
+  </ul>
+</section>
+
+<footer>
+  <a href="https://github.com/lnvresearch/subnetlint/tree/ledger">All forecasts and rows as files</a> ·
+  <a href="https://github.com/lnvresearch/subnetlint/blob/main/tools/ledger.py">The program that compares them</a> ·
+  <a href="https://github.com/lnvresearch/subnetlint">subnetlint on GitHub</a> (open source, MIT)
+</footer>
+</main>
+</body>
+</html>

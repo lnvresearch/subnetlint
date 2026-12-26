@@ -20,6 +20,7 @@
  tools/crosscheck.py: imports none of the above; recomputes a survey's main figures from the runtime's own calls
  tools/webdemo.py: snapshots -> docs/try/data/, one file per subnet; docs/try/yuma.js repeats sim/epoch.py for the settings that page has
  tools/refresh.py: public node -> a copy of docs/ with new data, once a day, see "New data for the page every day"
+ tools/ledger.py: the forecasts of that day, and older ones beside what the chain did, see "The forecast ledger"
 ```
 
 ## Design choices
@@ -71,8 +72,8 @@ The files in `docs/try/data/` are of 23 December 2026 and stay that way. Newer o
    job says so and publishes nothing, and the page keeps the data of the repository. If anything fails, that job does not start, and the last site stays, with
    the date of its data on it.
 
-Nothing is committed, so the repository does not grow: the copy is an artifact that GitHub deletes after a day. The job that reads the chain
-may only read this repository, and the one that publishes may only publish. There are no secrets, and actions and packages are fixed to a
+The page's data are not committed: the copy is an artifact that GitHub deletes after a day. The job that reads the chain
+may only read this repository, the one that publishes may only publish, and the one in between may write, but does nothing except adding to the branch `ledger`. There are no secrets, and actions and packages are fixed to a
 commit or a hash.
 
 The examples on the page, those of the README and the video show 23 December. The page takes its examples from `docs/try/fixed/`, which the
@@ -84,6 +85,26 @@ another number for a setting, or one validator's votes left out.
 
 GitHub lets browsers keep a file for ten minutes. A page that still has the old list asks for the new one when a subnet's file is of another
 block, and never shows numbers under the wrong date.
+
+## The forecast ledger
+
+The tests in [FINDINGS.md](FINDINGS.md#do-previews-of-a-setting-come-true) look back: the changes were known when the forecasts were calculated. The
+[ledger](https://lnvresearch.github.io/subnetlint/ledger/) looks ahead. The same daily run writes one file with forecasts for every subnet,
+`forecasts/BLOCK.json` on the branch [`ledger`](https://github.com/lnvresearch/subnetlint/tree/ledger), and a second job commits it through GitHub's
+interface, so that GitHub sets the time. For the 1st, 2nd and 20th payout it holds each uid's part of the miners' and the validators' pay if nothing changes and if
+Yuma3, liquid alpha or Null consensus is switched. Another miners' share moves the pot and not the parts, so one forecast serves for any number an owner may set.
+
+`tools/ledger.py score` then finds what the owners did. The chain keeps the block of the last call of each kind (`LastRateLimitedBlock`), and the state before that
+block has the call before it, so changes that were undone the same day are found too. Each one is compared with the newest forecast that was committed before
+its block was made. The rules, fixed before the first row:
+
+* **Miners' share** (moved by 0.05 points or more): *right* if at most 5% of the pay went to other uids than forecast, counted as in FINDINGS.md. The new share and the block of
+  the change are filled in afterwards. The simple guess beside it: every miner keeps the score it had when the forecast was made.
+* **Switches:** *right* if every validator with 1% or more of the validators' pay, before or after, came within 1 percentage point. The simple guess: the forecast for no change.
+* A row that cannot be compared, or whose setting changes again first, stays and says why. Rows are never removed, and forecasts never edited: `tools/ledger.py check` reads that off
+  the history, and the daily run stops if it fails.
+
+Changes made by the network's root account leave no such record and are not found.
 
 ## Chain data used
 

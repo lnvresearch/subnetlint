@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the published site with today's data, or stop and build nothing.
 
-    python tools/refresh.py site --previous published-index.js
+    python tools/refresh.py site --previous published-index.js --forecasts ledger/forecasts
 
 Copies docs/ to ``site`` and replaces the data of the browser page (try/data/) by every subnet as it is at one block, read from a
 public node. The directory appears only if every check passes, so whoever publishes it never has half a page. Nothing in the
@@ -14,6 +14,8 @@ What is checked, in this order:
   sizes     uids, voting validators and bytes, for each subnet and in all, compared with the published data
   results   another node is asked for a few subnets, others every day, and for every one that looks odd: its answer has to give the same
             file of the page, and the command line has to say what the page says
+With --forecasts it also writes that day's file for the forecast ledger (tools/ledger.py) from the same subnets, under the same condition.
+
 The tests of the page (tests/test_web.py) are a further step, see .github/workflows/refresh.yml.
 
 A subnet that looks odd is not refused, because owners do odd things; it is published if both nodes agree. One that cannot be calculated
@@ -37,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import ledger  # noqa: E402
 import webdemo  # noqa: E402
 
 from subnetlint.chain import Client, RpcError, UnknownSubnet, dec_int, fetch_metagraph, prefix, twox128, u16  # noqa: E402
@@ -281,7 +284,8 @@ def check_results(ids: List[int], asked: Dict[int, str], block: int, at: str, da
     return compared
 
 
-def refresh(site: str, before: Dict[str, Any], network: str, second: str, clock: Callable[[], float] = time.time, **polite: Any) -> Dict[str, Any]:
+def refresh(site: str, before: Dict[str, Any], network: str, second: str, clock: Callable[[], float] = time.time,
+            forecasts: Optional[str] = None, **polite: Any) -> Dict[str, Any]:
     if os.path.exists(site):
         raise Stop("%s exists already" % site)
     c = Polite(network, **polite)
@@ -295,6 +299,7 @@ def refresh(site: str, before: Dict[str, Any], network: str, second: str, clock:
         kinds: Dict[int, Dict[str, bool]] = {}
         asked: Dict[int, str] = {}
         left: List[List[Any]] = []
+        book: Dict[int, Dict[str, Any]] = {}
 
         def read():
             for n in ids:
@@ -306,6 +311,11 @@ def refresh(site: str, before: Dict[str, Any], network: str, second: str, clock:
                     left.append([n, m])
                 else:
                     kinds[n] = {"null": m.null_consensus, "several": bool(m.mechanisms)}
+                    if forecasts:
+                        try:
+                            book[n] = ledger.standing(m)
+                        except ValueError as ex:         # the page can do without this one, and so can the ledger
+                            print("subnet %d: no forecast for the ledger (%s)" % (n, ex))
                     yield m
                 if len(left) > LEFT or len(asked) > ODD:
                     raise Stop("too many subnets look odd or cannot be calculated (%s)" % "; ".join("%d: %s" % x for x in list(asked.items())[:5]))
@@ -323,6 +333,8 @@ def refresh(site: str, before: Dict[str, Any], network: str, second: str, clock:
             raise Stop("too many subnets look odd: %s" % ", ".join(map(str, sorted(asked))))
         other = Polite(second, **polite)                 # made now, because its time starts now
         print("%d numbers compared, %d requests to the other node" % (check_results(sample(kinds, block), asked, block, at, data, other, work), other.calls))
+        if forecasts:
+            ledger.write(os.path.join(forecasts, "%d.json" % block), block, stamp, book)
         os.rename(new, site)
     return index
 
@@ -334,9 +346,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="try/data/index.js of the page that is published now (default: the one in the repository)")
     ap.add_argument("--network", default="finney", help="node to read from")
     ap.add_argument("--second", default="archive", help="another node, to read a few subnets again")
+    ap.add_argument("--forecasts", metavar="DIR", help="also write the forecasts of the day into this directory, for the ledger")
     a = ap.parse_args(argv)
     try:
-        refresh(a.site, webdemo.read(a.previous), a.network, a.second)
+        refresh(a.site, webdemo.read(a.previous), a.network, a.second, forecasts=a.forecasts)
     except (Stop, SystemExit, RpcError, CannotSimulate, LookupError, TypeError, ValueError, ArithmeticError, OSError, subprocess.SubprocessError) as ex:
         print("Not refreshed: %s. What is published stays." % str(ex).rstrip("."), file=sys.stderr)
         return 1
