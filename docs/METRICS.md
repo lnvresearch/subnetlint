@@ -88,8 +88,8 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 ## SL301  Near-identical validator weights
 
 - **Trigger:** clusters of validators with pairwise cosine similarity >= 0.98 over their weight vectors (vectors with fewer than 3 non-zero entries are ignored). high if validators with >=1/3 of stake are identical, meaning every pair of them is >=0.999 alike; medium if the whole cluster is identical or holds >=20% of stake; else low. If only part of the cluster is identical, the message says how many and `data.identical_uids` lists them.
-- **Why it matters:** Distinct validators publishing (almost) the same weight vector is the signature of weight copying or of several hotkeys run by one entity; either way independent scoring is reduced.
-- **What to do:** Enable commit-reveal, add per-validator randomised probes, and compare who runs the cluster's hotkeys.
+- **Why it matters:** Distinct validators publishing (almost) the same weight vector can come from weight copying, from several hotkeys run by one entity or from a shared scoring service: then independent scoring is reduced. Validators that each score by the same exact rules look the same, and that is harmless.
+- **What to do:** Check whether each validator does its own scoring. If not, enable commit-reveal and add per-validator randomised probes.
 
 ## SL302  Lagged weight copying
 
@@ -106,7 +106,7 @@ Some rules changed in 0.3.0. Snapshots recorded by older versions lack the data 
 
 - **Trigger:** miners past immunity with zero incentive: low if >=25%, medium if >=50%.
 - **Why it matters:** Registered miners past their immunity period that earn zero incentive occupy slots and burn registration fees without contributing.
-- **What to do:** Check whether the scoring floor is too harsh, or whether the miner template is broken for newcomers.
+- **What to do:** Check whether the scoring floor is too harsh, or whether the miner template is broken for newcomers. If only the best few are meant to be paid, this is the design.
 
 ## SL402  High registration churn
 

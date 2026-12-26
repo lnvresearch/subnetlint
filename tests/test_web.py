@@ -18,6 +18,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from subnetlint.findings import Finding
 from subnetlint.forecast import MIN_ALPHA_LOW, check_settings, forecast, parse_setting, split_with_miners
 from subnetlint.model import Metagraph
 from subnetlint.sim.epoch import U16, next_epoch_block
@@ -188,6 +189,36 @@ def test_a_subnet_without_findings_and_one_without_anything_to_take_from():
     jobs = [(FIXED[0], (), 1, {"split": s, "miners": x}) for s, x in (([.59, 0, 0, 0, .41], .9), ([.3, .29, 0, 0, .41], 1.0), ([.59 - 1e-12, 0, 0, 0, .41], 1.0))]
     for (_, _, _, want), js in zip(jobs, javascript(jobs)):
         assert np.abs(np.array(js["split"]) - split_with_miners(want["split"], want["miners"])).max() <= TOLERANCE
+
+
+def test_who_has_stopped_voting_has_no_say():
+    """Subnet 60: two validators hold most of the stake, and one of them no longer votes."""
+    m = webdemo.unpack(webdemo.read(os.path.join(PAGE, "fixed", "60.js")))
+    votes = forecast(m).result.active_stake
+    f = Finding("SL101", "medium", "", [79, 191], {"top1_share": 0.4, "nakamoto": 2})
+    head, numbers, _ = webdemo.plain(f, m, votes)
+    assert head == "Two validators hold more than half of the stake." and "the votes of uid 79 no longer count." in numbers and "uid 191 alone has 52%" in numbers
+    everybody = np.full(m.n, 1 / m.n)
+    assert webdemo.plain(f, m, everybody)[0] == "Two validators have more say than all others together."
+    one = Finding("SL101", "high", "", [79], {"top1_share": 0.6, "nakamoto": 1})
+    assert "has stopped voting" in webdemo.plain(one, m, votes)[0] and "more say" in webdemo.plain(one, m, everybody)[0]
+    for f in FILES + FIXED:
+        d = webdemo.read(f)
+        votes = forecast(webdemo.unpack(d)).result.active_stake
+        for x in d["findings"]:
+            if x["code"] == "SL101" and "more say" in x["head"]:
+                few = {"One": 1, "Two": 2, "Three": 3}[x["head"].split()[0]]
+                assert min(votes[u] for u in sorted(d["raters"], key=lambda u: -d["stake"].get(str(u), 0))[:few]) > 0, d["netuid"]
+
+
+def test_a_contest_without_pay_is_not_a_split():
+    m = webdemo.unpack(webdemo.read(FIXED[0]))
+
+    def head(*split):
+        return webdemo.plain(Finding("SL702", "info", "", [], {"split": list(split)}), m, np.zeros(m.n))[0]
+    assert head(0.0, 1.0) == "The subnet has 2 separate contests, and 1 of them pays."
+    assert head(0.0, 0.4, 0.6) == "The subnet has 3 separate contests, and 2 of them pay."
+    assert head(0.5, 0.5) == "The miners' pay is split over 2 separate contests."
 
 
 def test_what_remains_of_a_change():

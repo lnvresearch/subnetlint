@@ -69,7 +69,7 @@ def check(m, cfg, prev=None):
         sev = "high" if core and s_core >= 1 / 3 else "medium" if (exact or s >= 0.2) else "low"
         some = "" if exact or not core else ", %d of them (%.1f%%) practically identical" % (len(core), 100 * s_core)
         f.append(Finding("SL301", sev,
-                         "%d validators publish %s weights (min pairwise cosine %.4f), together %.1f%% of validator stake%s; consistent with weight copying, one entity running several hotkeys, or a shared scoring service."
+                         "%d validators publish %s weights (min pairwise cosine %.4f), together %.1f%% of validator stake%s; consistent with weight copying, one entity running several hotkeys, a shared scoring service, or scoring that gives every validator the same result."
                          % (len(uids), "practically identical" if exact else "similar", mn, 100 * s, some), uids,
                          dict({"min_cosine": round(mn, 5), "stake_share": round(s, 4)},
                               **({} if exact or not core else {"identical_uids": [keep[i] for i in core], "identical_stake_share": round(s_core, 4)}))))

@@ -88,9 +88,10 @@ _r("SL206", "Degenerate weight vectors",
    "usually indicate a validator that is not really evaluating miners.",
    "Inspect the validator's scoring step; fall back to the previous scores rather than uniform weights.")
 _r("SL301", "Near-identical validator weights",
-   "Distinct validators publishing (almost) the same weight vector is the signature of weight copying "
-   "or of several hotkeys run by one entity; either way independent scoring is reduced.",
-   "Enable commit-reveal, add per-validator randomised probes, and compare who runs the cluster's hotkeys.")
+   "Distinct validators publishing (almost) the same weight vector can come from weight "
+   "copying, from several hotkeys run by one entity or from a shared scoring service: then independent scoring is reduced. "
+   "Validators that each score by the same exact rules look the same, and that is harmless.",
+   "Check whether each validator does its own scoring. If not, enable commit-reveal and add per-validator randomised probes.")
 _r("SL302", "Lagged weight copying",
    "A validator's new weights match another validator's previous weights better than its own: it "
    "appears to follow the other validator with a delay (classic weight copying).",
@@ -98,7 +99,8 @@ _r("SL302", "Lagged weight copying",
 _r("SL401", "Dead miners",
    "Registered miners past their immunity period that earn zero incentive occupy slots and burn "
    "registration fees without contributing.",
-   "Check whether the scoring floor is too harsh, or whether the miner template is broken for newcomers.")
+   "Check whether the scoring floor is too harsh, or whether the miner template is broken for newcomers. "
+   "If only the best few are meant to be paid, this is the design.")
 _r("SL402", "High registration churn",
    "A large fraction of neurons is still inside its immunity period: slots are recycled quickly, "
    "so miners rarely have time to be evaluated.",

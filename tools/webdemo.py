@@ -209,13 +209,21 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
         top, few = d["top1_share"], d["nakamoto"]
         fix = "Get stake delegated to more validators, or say openly that %s." % ("one party decides" if few == 1 else "a few parties decide")
         first = int(np.argmax(votes))
-        alone = " Of the stake that still votes, uid %d alone has %s." % (first, _pct(float(votes[first]))) if votes[first] > 0.5 else ""
+        most = float(votes[first])
+        alone = " Of the stake that still votes, uid %d alone has %s%s." % (first, "just over " if most < 0.505 else "", _pct(most)) if most > 0.5 else ""
+        gone = [u for u in f.uids if votes[u] <= 0]          # who holds the stake, but has no say any more
         if few == 1:
+            if gone:
+                return ("One validator holds more than half of the stake, but has stopped voting.",
+                        "Uid %d has %s of the validator stake. Its votes no longer count.%s" % (uid, _pct(top), alone), fix)
             return ("One validator has more say than all others together.",
                     "Uid %d holds %s of the validator stake. Above half, no miner can get a higher vote than this one validator gives: whatever the others "
-                    "give on top is cut off.%s" % (uid, _pct(top), "" if votes[uid] > 0 else " But it has stopped voting." + alone), fix)
-        return ("%s validators have more say than all others together." % {2: "Two", 3: "Three"}.get(few, str(few)),
-                "They hold more than half of the validator stake; the largest has %s.%s" % (_pct(top), alone), fix)
+                    "give on top is cut off." % (uid, _pct(top)), fix)
+        return ("%s validators %s." % ({2: "Two", 3: "Three"}.get(few, str(few)),
+                                       "hold more than half of the stake" if gone else "have more say than all others together"),
+                "%s the largest has %s.%s%s" % (
+                    "Of the validator stake," if gone else "They hold more than half of the validator stake;", _pct(top),
+                    " But the votes of uid %s no longer count." % " and ".join(map(str, gone)) if gone else "", alone), fix)
     if code == "SL102":
         first = float(earned[uid] / earned.sum())
         return (("One miner has %s of the miners' score." if not paid else "One miner takes %s of what all miners get.") % _pct(d["top1_share"]) if d["top1_share"] > 0.25 else
@@ -257,15 +265,17 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
         held = d.get("identical_stake_share", d["stake_share"] if d["min_cosine"] >= 0.999 else 0.0)
         same = len(d.get("identical_uids", f.uids)) if held else 0
         return ("%d validators cast practically the same votes%s." % (same, where) if same else "%d validators vote very much alike%s." % (k, where),
-                "Together they hold %s of the validator stake. This can be copying, one party with several validators, or one shared scoring service."
+                "Together they hold %s of the validator stake. This can be copying, one party with several validators, "
+                "one shared scoring service, or scoring that gives everybody the same result."
                 % _pct(held or d["stake_share"]),
-                "Find out who runs them. %s checks that differ per validator." % (
-                    "Add" if m.params.commit_reveal else "Turn on commit-reveal, so that votes cannot be copied, and add"))
+                "Check whether each of them does its own scoring. If not: %s checks that differ per validator." % (
+                    "add" if m.params.commit_reveal else "turn on commit-reveal, so that votes cannot be copied, and add"))
     if code == "SL401":
         old = int((m.age()[miners] >= m.params.immunity_period).sum())
         return (_cap("%s of the established miners earn nothing." % _pct(d["count"] / old)), "%s of the %s past their protection period %s no share of the pay."
                 % (_n(d["count"]), _many(old, "miner"), "has" if d["count"] == 1 else "have"),
-                "Check whether the scoring leaves newcomers no chance, or whether the miner software does not work for them.")
+                "Check whether the scoring leaves newcomers no chance, or whether the miner software does not work for them. "
+                "If only the best few are meant to be paid, this is the design.")
     if code == "SL402":
         return ("Many places change hands: %s of all uids are new." % _pct(d["share"]), "They are still inside the protection period of %s blocks (%s)."
                 % (_n(m.params.immunity_period), _days(m.params.immunity_period)), "Compare the protection period and the price of registering with how long scoring takes.")
@@ -275,7 +285,7 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
             "If the subnet counts on independent miners, limit places per address. Hosting many behind one address can be legitimate.")
     if code == "SL405":
         hidden = sum(1 for u in miners if earned[u] > 0 and not m.axons[u])
-        return ("%s no address on record." % _many(hidden, "miner that earns has", "miners that earn have"), "Validators cannot be calling %s directly." % (
+        return ("%s no address on record." % _many(hidden, "miner that earns has", "miners that earn have"), "So validators do not reach %s through an address on the chain." % (
             "it" if hidden == 1 else "them"), "For information. Normal if miners hand in their work in another way.")
     if code == "SL501":
         return ("Votes can be read before they count.", "Commit-reveal is off%s.%s" % (
@@ -296,7 +306,11 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
         return ("Nobody votes here%s." % (" yet" if days < 30 else ""), "No validator that may vote has set any weights, so there is nothing to pay miners by. The subnet's first uid registered %s ago." % (
             _days(int(m.age().max()))), "Owner: get a validator to vote. Miners: there is nothing to earn before that.")
     if code == "SL702":
-        return ("The miners' pay is split over %d separate contests." % len(d.get("split", [])), "Their shares: %s." % ", ".join(_pct(x) for x in d.get("split", [])),
+        shares = d.get("split", [])
+        paying = sum(1 for x in shares if x > 0)
+        return ("The miners' pay is split over %d separate contests." % len(shares) if paying == len(shares) else
+                "The subnet has %d separate contests, and %d of them pay%s." % (len(shares), paying, "s" if paying == 1 else ""),
+                "Their shares of the pay: %s." % ", ".join(_pct(x) for x in shares),
                 "For information. Validators have to vote in each one that pays.")
     return RULES[code].title + ".", f.message, RULES[code].fix
 

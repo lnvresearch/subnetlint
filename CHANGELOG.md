@@ -25,6 +25,10 @@
 * **Corrected on the page:** with another miners' share and another rule at once, the line about 150 payouts said "that is over, back to" the new
   amount. It compared a miner's part of the pot, not what it gets. Where the largest miner of the last payout is no longer the largest in the next
   one, the page now says so (seven subnets on 23 December), and no longer seems to contradict itself.
+* **Corrected on the page:** "Two validators have more say than all others together" also appeared where one of the two had stopped voting and has
+  no say (subnets 60, 94, 100 and 106 on 23 December). It now says who no longer counts.
+* Fairer wording: validators with the same weights may also just score by the same exact rules, few paid miners may be the design, and a contest
+  without pay is not called a split. The page says when the chain may refuse a larger miners' share.
 * [An example](examples/subnet-template) that runs the pytest plugin on the scoring function of the official subnet template.
 * README and demo video open with the page, a real switch and what the chain recorded.
 

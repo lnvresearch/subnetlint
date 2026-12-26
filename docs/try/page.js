@@ -416,6 +416,7 @@ var subnetlintIndex, subnetlintData;
       out.big = pot || "The miners' shares move, but they are shares of nothing.";
       if (pot) out.more.push("Miners: no change.");
     }
+    if (then.validators < before.validators) out.more.push("The chain refuses this if it leaves validators no more than root's share, which is not checked here.");
     out.big = cap(when) + ", " + out.big.charAt(0).toLowerCase() + out.big.slice(1);
     return out;
   }

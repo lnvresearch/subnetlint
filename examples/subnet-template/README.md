@@ -23,7 +23,7 @@ collected 2 items
 
 tests/test_subnetlint.py ..                                              [100%]
 ...
-SL301 [high] 6 validators publish practically identical weights (min pairwise cosine 1.0000), together 100.0% of validator stake; consistent with weight copying, one entity running several hotkeys, or a shared scoring service.
+SL301 [high] 6 validators publish practically identical weights (min pairwise cosine 1.0000), together 100.0% of validator stake; consistent with weight copying, one entity running several hotkeys, a shared scoring service, or scoring that gives every validator the same result.
 dividends per stake, copier / honest: 1.0000
 ============================== 2 passed in 0.03s ===============================
 ```

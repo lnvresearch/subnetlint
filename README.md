@@ -98,7 +98,7 @@ FINDINGS
              uids: 252
   [HIGH  ] SL301  8 validators publish practically identical weights (min pairwise cosine 0.9999), together
                   98.7% of validator stake; consistent with weight copying, one entity running several
-                  hotkeys, or a shared scoring service.
+                  hotkeys, a shared scoring service, or scoring that gives every validator the same result.
              uids: 26, 30, 52, 138, 203, 226, 252, 253
   [MEDIUM] SL102  Top miner takes 41% of miner incentive; 3 of 245 miners earn anything (gini 0.99).
              uids: 182, 184
