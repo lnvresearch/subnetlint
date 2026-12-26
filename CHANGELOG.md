@@ -9,7 +9,7 @@
 * **Compared with the chain's own code** on the 16 cases of a changed epoch that Dryfork publishes: 12 are the same for every uid, one is off by one step, and three
   differ by up to 0.07 percentage points because votes were opened in the block of the epoch ([table](docs/FINDINGS.md#changes-that-nobody-made-against-the-chains-own-code)).
 * The page opens with a switch to Yuma3 on a subnet of today, installs with `pip install subnetlint`, and no longer ranks subnets by score in its list.
-* **Corrected: "miners compete for nothing" on subnet 60.** Its miners' share is zero, but only 2 of its 244 miners still have a score, so it looks parked. The texts say so now.
+* **Corrected: "miners compete for nothing" on subnet 60.** Its miners' share is zero, but only 2 of its 244 miners still have a score, so it looks parked. The texts and the demo video say so now or leave it out.
 
 ## 0.5.0 (2026-12-26)
 
