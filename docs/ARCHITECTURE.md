@@ -53,7 +53,7 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 ## New data for the page every day
 
 The files in `docs/try/data/` are of 23 December 2026 and stay that way. Newer ones for the published page come from
-[a workflow](../.github/workflows/refresh.yml) that runs once a day. The page says which day it shows:
+[a workflow](../.github/workflows/refresh.yml) that runs once a day and after a change to the page. The page says which day it shows:
 
 1. `tools/refresh.py` reads every subnet at one finalized block from a public node, one request at a time with a pause after each (about
    1,100 requests), and builds a copy of `docs/` with the new data. A request is tried four times, and after 20 waits or 40 minutes in all the

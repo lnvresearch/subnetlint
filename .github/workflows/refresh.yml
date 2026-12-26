@@ -1,12 +1,15 @@
-# Once a day: read every subnet from a public node, build the site with the new data, check it, and publish it.
+# Once a day, and after a change to the page: read every subnet from a public node, build the site with the new data, check it, and publish it.
 #
 # If anything fails, nothing is published: GitHub Pages goes on serving the last site that passed, and the page shows the date of its data.
 # Nothing is committed. The site travels from one job to the next as an artifact that is deleted after a day, so the history of the
-# repository does not grow. Needs Settings > Pages > Source: GitHub Actions. No secrets. After a change to the page itself, run it by hand.
+# repository does not grow. Needs Settings > Pages > Source: GitHub Actions. No secrets.
 name: refresh
 on:
   schedule:
     - cron: "23 4 * * *"          # not on the hour, when GitHub starts most schedules late
+  push:                           # a change to the page goes out without waiting for the night
+    branches: [main]
+    paths: ["docs/try/*", ".github/workflows/refresh.yml"]
   workflow_dispatch:
     inputs:
       publish:
