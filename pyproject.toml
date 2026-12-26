@@ -6,12 +6,12 @@ build-backend = "setuptools.build_meta"
 name = "subnetlint"
 version = "0.4.0"
 description = "Forecast, lint and test Bittensor subnets: what a change would do before you make it (read-only)"
-readme = "README.md"
+dynamic = ["readme"]          # README.md with links that work on PyPI, see setup.py
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = ["numpy>=1.21"]
-keywords = ["bittensor", "subnet", "metagraph", "linter", "yuma", "testing"]
+keywords = ["bittensor", "subnet", "metagraph", "linter", "yuma", "yuma3", "validator", "miner", "forecast", "testing", "pytest-plugin"]
 authors = [{name = "LNV Research"}]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -20,15 +20,24 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
 ]
 
 [project.urls]
-Homepage = "https://gitlab.com/lnvresearch/subnetlint"
-Documentation = "https://gitlab.com/lnvresearch/subnetlint/-/tree/main/docs"
-Changelog = "https://gitlab.com/lnvresearch/subnetlint/-/blob/main/CHANGELOG.md"
-"GitHub mirror" = "https://github.com/lnvresearch/subnetlint"
+Homepage = "https://github.com/lnvresearch/subnetlint"
+"Try it in your browser" = "https://lnvresearch.github.io/subnetlint/try/"
+Documentation = "https://github.com/lnvresearch/subnetlint/tree/main/docs"
+Changelog = "https://github.com/lnvresearch/subnetlint/blob/main/CHANGELOG.md"
+Issues = "https://github.com/lnvresearch/subnetlint/issues"
+"GitLab mirror" = "https://gitlab.com/lnvresearch/subnetlint"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

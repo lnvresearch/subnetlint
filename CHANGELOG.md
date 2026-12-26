@@ -31,6 +31,7 @@
   without pay is not called a split. The page says when the chain may refuse a larger miners' share.
 * [An example](examples/subnet-template) that runs the pytest plugin on the scoring function of the official subnet template.
 * README and demo video open with the page, a real switch and what the chain recorded.
+* Links of the README also work outside the repository, on the page of a package index.
 
 ## 0.4.0 (2026-12-23)
 
