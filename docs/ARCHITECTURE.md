@@ -52,8 +52,8 @@ function and a `RULES` entry; `tests/test_metrics.py` fails if a rule has no ent
 
 ## New data for the page every day
 
-The files in `docs/try/data/` are of 23 December 2026 and stay that way. The published page gets newer ones from
-[a workflow](../.github/workflows/refresh.yml) that runs once a day:
+The files in `docs/try/data/` are of 23 December 2026 and stay that way. Newer ones for the published page come from
+[a workflow](../.github/workflows/refresh.yml) that runs once a day. The page says which day it shows:
 
 1. `tools/refresh.py` reads every subnet at one finalized block from a public node, one request at a time with a pause after each (about
    1,100 requests), and builds a copy of `docs/` with the new data. A request is tried four times, and after 20 waits or 40 minutes in all the
@@ -67,7 +67,8 @@ The files in `docs/try/data/` are of 23 December 2026 and stay that way. The pub
    the command line has to say what the page says. So an odd subnet does not stop the others, and a hole in the first node's answer does not get published. A
    subnet that cannot be calculated (no uids yet, or new rules) is named on the page instead; with more than three of them, or twelve odd ones, nothing is published.
    Then `tests/test_web.py` runs on that copy: the page has to calculate what the Python code calculates, on every subnet.
-4. Only then a second job publishes the copy to GitHub Pages. If anything fails, that job does not start, and the last site stays, with
+4. Only then a second job publishes the copy, if GitHub Pages is set to take the site from GitHub Actions. If it is set to a branch, the
+   job says so and publishes nothing, and the page keeps the data of the repository. If anything fails, that job does not start, and the last site stays, with
    the date of its data on it.
 
 Nothing is committed, so the repository does not grow: the copy is an artifact that GitHub deletes after a day. The job that reads the chain
