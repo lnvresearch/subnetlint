@@ -18,12 +18,12 @@ what the chain then recorded, for the largest validator's share of all dividends
 | Forecast | **78.31%** | 63.58% | 55.43% | 49.47% |
 | Chain | **78.32%** | 63.22% | 55.70% | 49.63% |
 
-The switch gave one validator a windfall, most of which was gone a day later, and cost all the others. Repeat it offline, with Python 3.9 or newer:
+The switch gave one validator a windfall, most of which was gone a day later, and cost all the others. Repeat it from the recorded state, with Python 3.9 or newer:
 
 ```bash
-git clone https://github.com/lnvresearch/subnetlint && cd subnetlint
-python3 -m venv .venv && . .venv/bin/activate && pip install .
-subnetlint forecast --snapshot examples/real-switch/subnet-27.json.gz --set yuma3=on
+python3 -m venv .venv && . .venv/bin/activate && pip install subnetlint
+curl -LO https://raw.githubusercontent.com/lnvresearch/subnetlint/main/examples/real-switch/subnet-27.json.gz
+subnetlint forecast --snapshot subnet-27.json.gz --set yuma3=on
 ```
 
 We looked for every subnet that went to Yuma3 since July and tested all three. The first payout was right to 0.01 percentage points on
@@ -32,10 +32,10 @@ in the same hour. [All rows](docs/FINDINGS.md#do-previews-of-a-setting-come-true
 
 ## What is wrong with a subnet, in one command
 
-With [uv](https://docs.astral.sh/uv/) there is nothing to clone or set up:
+With [uv](https://docs.astral.sh/uv/) there is nothing to install first:
 
 ```bash
-uvx --from git+https://github.com/lnvresearch/subnetlint subnetlint scan --netuid 60 --block 9785384
+uvx subnetlint scan --netuid 60 --block 9785384
 ```
 
 ```
@@ -83,7 +83,8 @@ incentive do not show it. The chain's own payout events [confirm it](docs/FINDIN
 
 ## Install
 
-`pip install git+https://github.com/lnvresearch/subnetlint`, or from a clone as above. Python 3.9 or newer; the only dependency is numpy.
+`pip install subnetlint`, or `uvx subnetlint` to run it without installing. Python 3.9 or newer; the only dependency is numpy.
+The newest state of the repository: `pip install git+https://github.com/lnvresearch/subnetlint`.
 A scan takes a few seconds, longer when the public node is busy.
 
 ## Health check: `scan`
@@ -188,7 +189,7 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/git
 `forecast` computes the next epoch from the subnet's current weights, stake, bonds and settings. With `--weights` or
 `--set` it computes it a second time with your change and shows both.
 
-A real case to try, offline, from a clone. A validator on subnet 91 put all its weight on one uid, and the others gave that uid half:
+A real case to try, offline, from a clone of this repository (the files are in `examples/`). A validator on subnet 91 put all its weight on one uid, and the others gave that uid half:
 
 ```bash
 subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
@@ -290,7 +291,7 @@ versions had errors: what they got wrong is listed in [Corrections](docs/FINDING
 
 ```bash
 subnetlint archive build snaps/ -o out/                      # lint + manifest.json (deterministic)
-subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install ".[arweave]"
+subnetlint archive push out/ --key arweave-key.json          # free tier only; needs: pip install "subnetlint[arweave]"
 subnetlint archive verify <manifest-tx-id> --check-chain     # anyone can run this, no key
 ```
 
