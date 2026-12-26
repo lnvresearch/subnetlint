@@ -72,7 +72,7 @@ incentive do not show it. The chain's own payout events [confirm it](docs/FINDIN
   A preview of kappa is not tested on a real change: no subnet made one.
 * **Changes of weights: 274 real updates repeated**, most of them from epochs chosen because a validator lost trust. Of 34 real falls in
   trust, 24 were foreseen, with 14 false alarms. Repeat it: `subnetlint backtest --netuid N`. One of them, on subnet 91: trust 1.000
-  before, 0.500 forecast, 0.500 on chain; dividends after 12 epochs 5.30% forecast, 5.29% on chain ([files](examples/real-event)).
+  before, 0.500 forecast, 0.500 on chain; dividends after 12 epochs 5.30% forecast, 5.29% on chain ([repeat it](#before-you-change-something-forecast)).
 * **Limits.** For spotting a fall in trust alone, comparing your weights with one good validator's does as well (the same 24, with 16
   false alarms); the forecast adds what it costs, which uids cause it, and what a *setting* would do. In an ordinary epoch it is no better
   than expecting no change. In that test another validator's weights stood in for "your present code".
@@ -187,6 +187,19 @@ As a GitHub Action (full workflow in [examples/github-workflow.yml](examples/git
 
 `forecast` computes the next epoch from the subnet's current weights, stake, bonds and settings. With `--weights` or
 `--set` it computes it a second time with your change and shows both.
+
+A real case to try, offline, from a clone. A validator on subnet 91 put all its weight on one uid, and the others gave that uid half:
+
+```bash
+subnetlint forecast --snapshot examples/real-event/subnet-91.json.gz --uid 139 --epochs 12 \
+    --weights examples/real-event/new.json --current examples/real-event/current.json
+```
+
+```
+effect on uid 139: trust 1.000 -> 0.500, dividends 9.61% -> 5.30% (-45%)
+```
+
+The chain then recorded 0.500 and 5.29%.
 
 * `--weights FILE --uid UID_OR_HOTKEY`: the `uids` and `weights` you would pass to the SDK, as
   `{"uids": [182, 32], "weights": [1, 1]}` or `{"182": 1, "32": 1}`. `subnetlint weights --netuid 1 --uid 253` prints the ones on
