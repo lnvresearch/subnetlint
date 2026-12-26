@@ -190,6 +190,31 @@ def test_a_subnet_without_findings_and_one_without_anything_to_take_from():
         assert np.abs(np.array(js["split"]) - split_with_miners(want["split"], want["miners"])).max() <= TOLERANCE
 
 
+def test_what_remains_of_a_change():
+    """Subnet 60 with 41% for miners and Yuma3: miner 15 gets 1,137 alpha a day instead of 0, and still does after 150 payouts."""
+    cases = [((1137 / 2952, 1137 / 2952), "all"), ((-276 / 2952, -276 / 2952), "all"), ((0.22, 0.004), "over"), ((0.17, -0.02), "turned"),
+             ((0.3, 0.05), "little"), ((0.3, 0.2), "part")]
+    assert next(javascript([(FILES[0], (), 1, {"remains": [c for c, _ in cases]})])) == [want for _, want in cases]
+
+
+def test_the_page_can_tell_when_another_miner_leads_by_now():
+    """The findings speak of the last payout and the rows of the next one. The page reads the uid from the text of the finding."""
+    with open(os.path.join(PAGE, "page.js"), encoding="utf-8") as fh:
+        assert "/^Uid (\\d+) is the largest/" in fh.read()
+    named = {}
+    for f in FILES + FIXED:
+        d = webdemo.read(f)
+        for x in d["findings"]:
+            if x["code"] == "SL102":
+                named[d["netuid"]] = uid = int(re.match(r"Uid (\d+) is the largest", x["numbers"]).group(1))
+                assert uid < d["n"] and uid not in d["owner_uids"]
+    assert named
+    if not REFRESHED:
+        f, = [f for f in FILES if f.endswith(os.sep + "117.js")]
+        js = next(javascript([(f, (), 1)]))
+        assert named[117] == 156 and js["incentive"][156] < 0.0001 and js["incentive"][157] > 0.8
+
+
 def test_the_page_is_self_contained_and_small():
     names = [os.path.join(PAGE, n) for n in ("index.html", "style.css", "yuma.js", "page.js")]
     text = "".join(open(n, encoding="utf-8").read() for n in names)

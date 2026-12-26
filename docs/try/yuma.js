@@ -227,10 +227,16 @@ var Yuma = (function () {
     return [burn, recycle, owner, vals, share];
   }
 
+  /* What is left in the end of a difference made at first. Both as parts of the same amount, so that the words mean the same thing. */
+  function whatRemains(first, last) {
+    var f = Math.abs(first), l = Math.abs(last);
+    return l < 0.005 ? "over" : last * first < 0 ? "turned" : l < f / 3 ? "little" : l < 0.8 * f ? "part" : "all";
+  }
+
   /* 0.6 -> 39321, a share the way the command line stores it */
   function toU16(x) { return Math.floor(x * U16); }
 
-  return { load: load, run: run, withSettings: withSettings, nextEpochBlock: nextEpochBlock, withMinersShare: withMinersShare, toU16: toU16, U16: U16 };
+  return { load: load, run: run, withSettings: withSettings, nextEpochBlock: nextEpochBlock, withMinersShare: withMinersShare, whatRemains: whatRemains, toU16: toU16, U16: U16 };
 })();
 
 if (typeof module !== "undefined") module.exports = Yuma;

@@ -402,13 +402,13 @@ var subnetlintIndex, subnetlintData;
     var fromMiners = size(m[0], ma, mb), fromVals = size(v[0], va, vb) * (money ? then.validators : 1);
     if (m[0] !== null && (fromMiners >= fromVals || v[0] === null)) {
       out.big = miner(m[0]);
-      out.who = { what: "incentive", uid: m[0], unit: money ? then.miners : 0 };
+      out.who = { what: "incentive", uid: m[0], money: money, pots: money ? [before.miners, then.miners] : [1, 1] };
       if (m[1] !== null) out.more.push(miner(m[1]));
       else if (real.length > 1 && money) { var second = biggest(real.filter(function (u) { return u !== m[0]; }), ma, mb, mb(m[0]) > ma(m[0]) ? 1 : -1, mtext); if (second !== null) out.more.push(miner(second)); }
       out.more.push(pot || (v[0] === null ? same : validator(v[0])));
     } else if (v[0] !== null) {
       out.big = validator(v[0]);
-      out.who = { what: "dividends", uid: v[0], unit: 0 };
+      out.who = { what: "dividends", uid: v[0], money: false, pots: [1, 1] };
       if (v[1] !== null) out.more.push(validator(v[1]));
       if (pot) out.more.push(pot);
       out.more.push(m[0] !== null ? miner(m[0]) : shares && money && then.miners < 1 ? "Miners' shares move, but they are shares of nothing." : "Miners: no change.");
@@ -423,13 +423,13 @@ var subnetlintIndex, subnetlintData;
   function later(set, who) {
     var gone = silent(set, FAR), blocks = Yuma.nextEpochBlock(subnet) - subnet.block + (FAR - 1) * now.params.tempo;
     if (gone) { $("answer3").textContent = "How it goes on cannot be said here: " + gone + "."; return; }
-    var a = run([], FAR)[who.what][who.uid], b = run(set, FAR)[who.what][who.uid];
-    var first = run(set, state.epochs)[who.what][who.uid] - run([], state.epochs)[who.what][who.uid], last = b - a, t = pair(a, b);
-    var values = who.unit >= 1 ? alpha(b * who.unit) + " alpha a day instead of " + alpha(a * who.unit) : t[1] + " instead of " + t[0];
-    if (Math.abs(last) < 0.005) values = "back to " + (who.unit >= 1 ? alpha(b * who.unit) + " alpha a day" : rough(b));
-    $("answer3").textContent = "After " + FAR + " payouts (" + duration(blocks) + ") " +
-      (Math.abs(last) < 0.005 ? "that is over, " + values + "." : last * first < 0 ? "it has turned around: " + values + "." :
-        Math.abs(last) < Math.abs(first) / 3 ? "most of that is over: " + values + "." : Math.abs(last) < 0.8 * Math.abs(first) ? "part of that remains: " + values + "." : "that remains: " + values + ".");
+    // With another miners' share the pot itself changes, so a miner is compared by what it gets, not by its part of the pot.
+    function gets(set, epochs, pot) { return run(set, epochs)[who.what][who.uid] * who.pots[pot]; }
+    var a = gets([], FAR, 0), b = gets(set, FAR, 1), t = who.money ? [alpha(a), alpha(b)] : pair(a, b), top = Math.max(who.pots[0], who.pots[1]);
+    var kind = Yuma.whatRemains((gets(set, state.epochs, 1) - gets([], state.epochs, 0)) / top, (b - a) / top);
+    var values = kind === "over" ? "back to " + (who.money ? t[1] + " alpha a day" : rough(b)) : t[1] + (who.money ? " alpha a day" : "") + " instead of " + t[0];
+    $("answer3").textContent = "After " + FAR + " payouts (" + duration(blocks) + ") " + { over: "that is over, ", turned: "it has turned around: ", little: "most of that is over: ",
+      part: "part of that remains: ", all: "that remains: " }[kind] + values + ".";
   }
 
   /* ---- the comparison in rows ---- */
@@ -460,6 +460,14 @@ var subnetlintIndex, subnetlintData;
       return li;
     }));
   }
+  /* The findings speak of the last payout, the rows of the next one. Where another miner leads by now, say so. */
+  function moved(next, pot, money) {
+    var last = now.findings.map(function (f) { return f.code === "SL102" && /^Uid (\d+) is the largest/.exec(f.numbers); }).filter(Boolean)[0], u = last && Number(last[1]);
+    var most = Math.max.apply(null, next.incentive.map(function (x, i) { return now.owner_uids.indexOf(i) < 0 ? x : 0; }));
+    if (!last || !(most - next.incentive[u] >= 0.00005)) return "";
+    return "Miner " + u + " was the largest in the last payout, see above. With the votes on chain at the snapshot it gets " +
+      (money ? alpha(next.incentive[u] * pot) + " alpha a day" : exact(next.incentive[u]) + " of the score") + " in the next one, with the subnet's own settings.";
+  }
   function split(set) { return set.length && set[0][0] === "miners_share" ? Yuma.withMinersShare(now.emission_split, set[0][1]) : now.emission_split; }
   function calculate(isNew) {
     var set = changes(), base = run([], state.epochs), next = run(set, state.epochs), before = pots(now.emission_split), then = pots(split(set)), money = before.all >= 1;
@@ -487,6 +495,8 @@ var subnetlintIndex, subnetlintData;
     var burnt = total(now.owner_uids.map(function (u) { return next.incentive[u] || 0; })) * then.miners;
     $("minpot").textContent = (money ? "Alpha a day, out of about " + pot(before.miners, then.miners) + " set aside for miners" + (burnt >= 0.5 ? "; " + count(burnt) + " of that goes to the owner's uid and is burned" : "") : "Share of the miners' score") +
       (now.mechanisms.length > 1 ? ", all contests together" : "");
+    $("moved").textContent = moved(run([], 1), before.miners, money);
+    $("moved").hidden = !$("moved").textContent;
     var held = total(now.raters.map(function (u) { return subnet.stake[u]; })) || 1;
     var others = [base, next].map(function (r) { return Math.max(0, total(r.dividends) - total(now.raters.map(function (u) { return r.dividends[u]; }))); });
     rows($("validators"), now.raters, function (u) { return base.dividends[u]; }, function (u) { return next.dividends[u]; }, function (u, a, b) {

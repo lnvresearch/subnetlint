@@ -5,6 +5,7 @@ const Yuma = require(path.join(__dirname, "..", "docs", "try", "yuma.js"));
 
 const loaded = {};
 for (const job of JSON.parse(fs.readFileSync(0, "utf8"))) {
+  if (job.remains) { fs.writeSync(1, JSON.stringify(job.remains.map((x) => Yuma.whatRemains(x[0], x[1]))) + "\n"); continue; }
   if (!loaded[job.file]) global.subnetlintData = (d) => { loaded[job.file] = Yuma.load(d); }, (0, eval)(fs.readFileSync(job.file, "ascii"));
   const r = Yuma.run(Yuma.withSettings(loaded[job.file], job.settings), job.epochs);
   const out = { rows: loaded[job.file].rows, cols: loaded[job.file].cols, bonds: r.bonds.map((m) => m.map((row) => Array.from(row))) };

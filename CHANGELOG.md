@@ -22,6 +22,9 @@
 * The page can have new data every day: a workflow reads all subnets, checks the result and publishes it only if every check passes
   ([how](docs/ARCHITECTURE.md#new-data-for-the-page-every-day)). The examples stay as they were on 23 December and say so. A link to a view holds the
   block, so that newer numbers are not taken for the ones that were sent.
+* **Corrected on the page:** with another miners' share and another rule at once, the line about 150 payouts said "that is over, back to" the new
+  amount. It compared a miner's part of the pot, not what it gets. Where the largest miner of the last payout is no longer the largest in the next
+  one, the page now says so (seven subnets on 23 December), and no longer seems to contradict itself.
 * README and demo video open with the page, a real switch and what the chain recorded.
 
 ## 0.4.0 (2026-12-23)
