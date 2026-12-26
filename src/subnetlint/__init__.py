@@ -6,4 +6,4 @@ from .model import Metagraph, Params, load_snapshot, save_snapshot
 
 __all__ = ["Config", "RULES", "Finding", "Report", "lint", "Metagraph", "Params",
            "load_snapshot", "save_snapshot"]
-__version__ = "0.4.0"
+__version__ = "0.5.0"

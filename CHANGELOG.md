@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
 * A page to try it in the browser, `docs/try/`: every subnet of the survey with its findings in plain words, and a preview of the miners' share,
   Yuma3 and kappa. The part of the epoch model it needs is ported to JavaScript; the tests compare it with Python on every subnet and

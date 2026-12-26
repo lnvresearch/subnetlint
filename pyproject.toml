@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "subnetlint"
-version = "0.4.0"
+version = "0.5.0"
 description = "Forecast, lint and test Bittensor subnets: what a change would do before you make it (read-only)"
 dynamic = ["readme"]          # README.md with links that work on PyPI, see setup.py
 license = "MIT"
