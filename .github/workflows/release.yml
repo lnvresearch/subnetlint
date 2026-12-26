@@ -1,11 +1,11 @@
-# Builds the package, tests what was built, and publishes it on PyPI. Starts when a release is published on GitHub, or by hand.
+# Builds the package, tests what was built, and publishes it on PyPI. Starts when the tag of a version is pushed, or by hand.
 #
 # There is no password or token: PyPI trusts this file in this repository, in the environment "pypi" (PyPI > Publishing > Trusted publisher).
 # By hand it does everything except publishing, unless "publish" is ticked. It publishes only from the tag of the version, v1.2.3 for 1.2.3.
 name: release
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       publish:
@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Is this the tag of the version?
-        if: github.event_name == 'release' || inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         run: |
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
@@ -80,7 +80,7 @@ jobs:
 
   publish:
     needs: [build, test]
-    if: github.event_name == 'release' || inputs.publish
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

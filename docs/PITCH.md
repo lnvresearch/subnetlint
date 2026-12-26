@@ -83,4 +83,4 @@ function of the official subnet template: [a tested example](../examples/subnet-
 
 ## Roadmap
 
-A PyPI release, trends over a series of snapshots, alert webhooks, rules loaded from a subnet's own repository.
+Trends over a series of snapshots, alert webhooks, rules loaded from a subnet's own repository.
