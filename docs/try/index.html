@@ -14,7 +14,7 @@
 <header>
   <div class="brand"><h1>subnetlint: Bittensor subnet check</h1><a href="https://github.com/lnvresearch/subnetlint">Open source, on GitHub</a></div>
   <p class="lede">Pick a subnet. See <b>what is wrong with it</b>, then change a setting and see <b>who would earn more or less</b>.</p>
-  <p class="proof">Tested on real switches: on subnet 27 the forecast gave the largest validator <b>78.31%</b> of the pay, and the chain recorded <b>78.32%</b>. Two of three such tests came out right. <a href="#checked">See them</a></p>
+  <p class="proof">Tested on real switches: on subnet 27 the forecast gave the largest validator <b>78.31%</b> of the pay, and the chain recorded <b>78.32%</b>. At the first payout, two of three such tests came out right. <a href="#checked">See them</a></p>
   <div class="pick">
     <label for="subnet">Subnet</label>
     <select id="subnet" disabled><option>Loading</option></select>
@@ -144,7 +144,9 @@
 
 <section class="card" aria-labelledby="repeat">
   <h2 class="second" id="repeat">Get the same result yourself</h2>
-  <p>Read-only: no wallet, no keys. With <a href="https://docs.astral.sh/uv/">uv</a> and git there is nothing else to install.</p>
+  <p>Read-only: no wallet, no keys. Python 3.9 or newer.</p>
+  <p class="cmdlabel">Install</p>
+  <div class="cmd"><code id="cmdinstall">pip install subnetlint</code><button type="button" data-copy="cmdinstall">Copy</button></div>
   <p class="cmdlabel">What is wrong with this subnet</p>
   <div class="cmd"><code id="cmdscan"></code><button type="button" data-copy="cmdscan">Copy</button></div>
   <p class="cmdlabel" id="cmdlabel"></p>
@@ -161,12 +163,12 @@
     <li><b>Why.</b> These are patterns in public data, not accusations. An owner or validator may have good reasons.</li>
     <li><b>How people react.</b> The preview assumes that whoever voted in the last epoch goes on casting the same votes, that the others stay
       silent, and that stake and miners stay the same. Votes still hidden by commit-reveal are not included.</li>
-    <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: in December 2026 the tool recomputed one epoch of all 142 subnets and was never off by
+    <li><b>Whether a switch goes as calculated.</b> The arithmetic is checked: on 23 December 2026 the tool recomputed one epoch of all 142 subnets of that day and was never off by
       more than the chain's smallest step (1/65535), and this page is tested to give the tool's numbers for every validator and miner.
       A switch to Yuma3 has been tested on three real cases, <a href="#checked">see above</a>. Another miners' share has been tested on <a href="https://github.com/lnvresearch/subnetlint/blob/main/docs/FINDINGS.md#do-previews-of-a-setting-come-true">all 114 changes of half a year</a>:
-      the total for miners at the second payout was right in 99 of 108, who gets it in 79, and what validators get in only a third, because owners decide that separately.
+      the total for miners at the second payout was right in 99 of 108, who gets it in 79 (77 if one simply keeps the last scores), and what validators get in only a third, because owners decide that separately.
       Kappa has not been tested: no subnet changed it.</li>
-    <li><b>Other settings.</b> The command line previews seven more, all five parts of the split, and new validator weights.
+    <li><b>Other settings.</b> This page previews 4: the miners' share, Yuma3, Null consensus and kappa. The command line has <a href="https://github.com/lnvresearch/subnetlint#before-you-change-something-forecast">12</a>, and new validator weights.
       It does not check every limit the chain has: a split that leaves validators too little is refused there.</li>
     <li><b>Who gets a validator's pay.</b> It is shared with its stakers and with root. Stake is counted as consensus counts it, after child keys,
       so other sites may show other numbers.</li>

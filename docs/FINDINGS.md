@@ -209,6 +209,42 @@ after 50 payouts and on none after 100 ([data/yuma3-preview-2026-12-23.csv](data
 earlier version of our README said that Yuma3 takes subnet 5's largest validator from 75% to 86% of dividends. That is the 50th payout. It is
 97% at the first and 75% again after 120.
 
+## Changes that nobody made, against the chain's own code
+
+A real change of a setting is rare, so most of what `forecast --set` can do has no real case to test it on. There is another way to test the arithmetic. [Dryfork](https://github.com/edycutjong/dryfork),
+another entry of this hackathon, runs the chain's released runtime on a copy of a subnet, in an epoch that has already happened, with one thing changed. Its
+repository has the results, uid by uid. We took every case in its files `evidence/what-if-*.json` and `evidence/yuma3-114.json` that changes the calculation of the epoch, and
+calculated it with our model from the state one block earlier:
+
+| Subnet, epoch | Change | Uids whose pay moves | Largest difference, in steps of 1/65535 | Our calculation | Dryfork's run |
+|---|---|---:|---:|---:|---:|
+| 13, 9785974 | activity cutoff of one epoch | 0 | 48 (0 with the opened votes) | 0.007 s | 27 s |
+| 13, 9785974 | validator 89 silent | 47 | 29 (0 with the opened votes) | 0.003 s | 13 s |
+| 13, 9785974 | Yuma3 on | 7 | 48 (0 with the opened votes) | 0.004 s | 14 s |
+| 44, 9785943 | Null consensus | 25 | 0 | 0.010 s | 34 s |
+| 44, 9785943 | activity cutoff of one epoch | 0 | 0 | 0.015 s | 14 s |
+| 44, 9785943 | both mechanisms paid equally | 11 | 0 | 0.010 s | 13 s |
+| 44, 9785943 | validator 156 silent | 7 | 0 | 0.006 s | 10 s |
+| 44, 9785943 | Yuma3 on | 8 | 0 | 0.016 s | 14 s |
+| 80, 9785907 | activity cutoff of one epoch | 3 | 0 | 0.005 s | 26 s |
+| 80, 9785907 | validator 44 silent | 9 | 0 | 0.004 s | 11 s |
+| 80, 9785907 | Yuma3 on | 9 | 0 | 0.005 s | 14 s |
+| 114, 9785873 | Null consensus | 6 | 0 | 0.004 s | 33 s |
+| 114, 9785873 | activity cutoff of one epoch | 0 | 0 | 0.005 s | 14 s |
+| 114, 9785873 | validator 0 silent | 5 | 1 | 0.003 s | 12 s |
+| 114, 9785873 | Yuma3 on | 5 | 0 | 0.005 s | 15 s |
+| 114, 9780113 | Yuma3 on | 5 | 0 | 0.005 s | 17 s |
+
+* **12 of the 16 cases are the same in the incentive and the dividends of every uid in the report, and one is off by a single step.**
+* **The three on subnet 13 are off by up to 48 steps (0.07 percentage points),** and so is the epoch without any change. Two validators' hidden votes were opened in the block of the epoch
+  itself, and the state one block earlier cannot have them. With those votes all three are the same too.
+* In three of the cases the change moves nobody's pay, on the chain's code and in our model.
+* **The times are not a race.** Dryfork's are from its reports, on its author's computer, and include reading the state from the chain and running the real code, which a model cannot replace. Ours are the calculation
+  alone; reading a subnet takes us some seconds as well. What a fast model adds is looking ahead: 150 payouts instead of one, or every subnet every day.
+* Its four cases that only divide the pay in another way (`--split`) are not compared here, because they do not change the calculation of the epoch.
+
+All columns: [data/dryfork-2026-12-26.csv](data/dryfork-2026-12-26.csv). To repeat it: `tools/dryforktest.py`, which reads those files and runs none of Dryfork's code.
+
 ## How common is each finding?
 
 | Rule | Subnets | Worst severity | Meaning |

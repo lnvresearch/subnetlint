@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 from subnetlint.findings import Finding
-from subnetlint.forecast import MIN_ALPHA_LOW, check_settings, forecast, parse_setting, split_with_miners
+from subnetlint.forecast import MIN_ALPHA_LOW, SETTINGS, check_settings, forecast, parse_setting, split_with_miners
 from subnetlint.model import Metagraph
 from subnetlint.sim.epoch import U16, next_epoch_block
 
@@ -78,10 +78,11 @@ def test_the_examples_stay_as_they_were():
     assert (index["block"], index["when"], len(index["subnets"])) == (9785384, "23 December 2026, 12:31 UTC", 142)
     with open(os.path.join(PAGE, "page.js"), encoding="utf-8") as fh:
         shown = {int(n) for n in re.findall(r"\bsn: (\d+)", fh.read())}
-    assert shown == {int(os.path.basename(f)[:-3]) for f in FIXED} == {5, 40, 57, 60}
+    assert {5, 40, 57, 60} == {int(os.path.basename(f)[:-3]) for f in FIXED} == shown
     d = {n: webdemo.read(os.path.join(PAGE, "fixed", "%d.js" % n)) for n in shown}
     assert {x["block"] for x in d.values()} == {9785384}
-    assert d[60]["findings"][0]["head"] == "Miners here compete for nothing." and d[60]["emission_split"][4] < 0.0005
+    assert d[60]["findings"][0]["head"] == "Miners' scores pay nothing here." and d[60]["emission_split"][4] < 0.0005
+    assert "Only 2 of 244 miners still have a score" in d[60]["findings"][0]["numbers"]
     assert d[57]["findings"][0]["code"] == "SL201" and "21 days" in d[57]["findings"][0]["head"]
     assert d[40]["findings"][0]["head"].startswith("One miner takes")
     top = max(range(d[5]["n"]), key=lambda u: d[5]["stake"].get(str(u), 0))
@@ -244,6 +245,21 @@ def test_the_page_can_tell_when_another_miner_leads_by_now():
         f, = [f for f in FILES if f.endswith(os.sep + "117.js")]
         js = next(javascript([(f, (), 1)]))
         assert named[117] == 156 and js["incentive"][156] < 0.0001 and js["incentive"][157] > 0.8
+
+
+def test_the_texts_count_the_settings_right():
+    with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh:
+        page = fh.read()
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+        readme = fh.read()
+    listed = re.search(r"\* `--set NAME=VALUE`, repeatable, 12 settings:(.*?)\.\n", readme, re.S).group(1)
+    assert len(SETTINGS) == 12 and set(re.findall(r"`(\w+)`", listed)) == set(SETTINGS) and ">12</a>" in page
+
+
+def test_the_commands_work_with_the_package():
+    with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh, open(os.path.join(PAGE, "page.js"), encoding="utf-8") as js:
+        text = fh.read() + js.read()
+    assert "pip install subnetlint<" in text and "git+" not in text and "score \" + s[2]" not in text
 
 
 def test_the_page_is_self_contained_and_small():

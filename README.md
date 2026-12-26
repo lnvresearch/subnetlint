@@ -46,8 +46,9 @@ uvx subnetlint scan --netuid 60 --block 9785384
                   validators get 6%, the owner 18%, and 76% is burned or recycled before anybody is paid.
 ```
 
-**Miners there were competing for nothing.** On 18 December 2026 the owner had set the miners' part of the emission to zero, and tables of
-incentive do not show it. The chain's own payout events [confirm it](docs/FINDINGS.md#highlights): 0 alpha to miners.
+On 18 December 2026 the owner had set the miners' part of the emission to zero, and the chain's own payout events
+[confirm it](docs/FINDINGS.md#highlights): 0 alpha to miners. The subnet looks parked, as only 2 of its 244 miners still have a score. Tables of incentive show
+those scores and not that they pay nothing, which is good to know before you register.
 (Leave out `--block` to see the subnet as it is now.)
 
 ## What it is for
@@ -67,6 +68,9 @@ incentive do not show it. The chain's own payout events [confirm it](docs/FINDIN
 
 * **The arithmetic is the chain's.** We recomputed one epoch of all 142 subnets. Incentive, consensus, trust and dividends were never off
   by more than 1/65535, the smallest step the chain can store, on any uid. Repeat it on any subnet: `subnetlint replay --netuid N`.
+* **The same as the chain's own code on changes nobody made.** [Dryfork](https://github.com/edycutjong/dryfork), another entry of this hackathon, runs the chain's real runtime. Of its 16 published
+  cases that change an epoch, our model gives 12 exactly and one within a single step of 1/65535. The other three differ by up to 0.07 percentage points, because votes were opened in the epoch's own block
+  ([table](docs/FINDINGS.md#changes-that-nobody-made-against-the-chains-own-code)).
 * **Changes of a setting.** Tested on the three subnets that switched to Yuma3 since July 2026: two first payouts right to 0.01 percentage
   points, one wrong because votes changed. It holds for as long as the others go on voting as before: a day on subnet 27, a few hours on subnet 15.
 * **Changes of the miners' share.** Tested on all 114 changes since the setting exists. At the second payout after the change the total for miners
@@ -94,7 +98,7 @@ A scan takes a few seconds, longer when the public node is busy.
 
 ```
 $ subnetlint scan --netuid 1 --block 9785384
-subnetlint 0.4.0  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
+subnetlint 0.5.0  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
 health score 47/100  grade D   high 2  medium 5  low 2  info 1
 
 FINDINGS
@@ -225,7 +229,7 @@ The chain then recorded 0.500 and 5.29%.
       bt.set_weights(netuid, weights, wallet=wallet)
   ```
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
-* `--set NAME=VALUE`, repeatable: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
+* `--set NAME=VALUE`, repeatable, 12 settings: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
   `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`, `emission_split`.
   `miners_share=0.41` gives miners that part of the new tokens. What they gain comes out of the burned part first, then the recycled
   part, then validators and owner in proportion; what they lose is counted as burned. Owners mostly give it to validators or keep it, so set

@@ -5,10 +5,11 @@
 var subnetlintIndex, subnetlintData;
 
 (function () {
-  var REPO = "git+https://github.com/lnvresearch/subnetlint";
-  // The examples are subnets as they were on one day, kept in fixed/. What the texts say was true then and stays true there.
+  // First three subnets as they are now, with a switch to preview. Nothing is said about them that another day could make wrong.
+  var FIRST = [114, 44, 80], SWITCH = { rule: "yuma3" };
+  // Then subnets as they were on one day, kept in fixed/. What the texts say was true then and stays true there.
   var EXAMPLES = [
-    { text: "Miners compete for nothing", sn: 60, head: "Miners here compete for nothing." },
+    { text: "Nothing set aside for miners", sn: 60 },
     { text: "Pay set by three-week-old votes", sn: 57 },
     { text: "One miner takes everything", sn: 40 },
     { text: "What a switch to Yuma3 does", sn: 5, set: { rule: "yuma3" } }
@@ -114,7 +115,7 @@ var subnetlintIndex, subnetlintData;
   function key(u) { return now.keys[u] ? now.keys[u] + "… " : ""; }          // the file has the keys of those who vote or get votes
   function fail(text) { $("error").textContent = text; $("error").hidden = !text; }
   function has(set, n) { return set.index.subnets.some(function (s) { return s[0] === n; }) && (set === LATEST || EXAMPLES.some(function (e) { return e.sn === n; })); }
-  // ``more``: quiet (nobody has to be told), link (the block of the data a link was made with), head (the finding the visitor was promised)
+  // ``more``: quiet (nobody has to be told), link (the block of the data a link was made with)
   function start(set, n, wish, more) {
     var go = { set: set, n: n, wish: wish, more: more || {} };
     wanted = go;
@@ -158,29 +159,27 @@ var subnetlintIndex, subnetlintData;
   }); };
   subnetlintIndex = function (x) { reading = x; };
   function lists() {
-    var subnets = LATEST.index.subnets, worst = byScore(LATEST);
-    function options(label, list) {
-      var g = el("optgroup");
-      g.label = label;
-      list.forEach(function (s) { var o = el("option", "", s[0] + (s[1] ? "  " + s[1] : "") + "  (score " + s[2] + ")"); o.value = s[0]; g.appendChild(o); });
-      return g;
-    }
+    var subnets = LATEST.index.subnets, names = {};
     var out = LATEST.index.out || [];
     $("when").textContent = subnets.length + " subnets as they were on " + LATEST.index.when +
       (out.length ? ". Not shown: " + out.map(function (x) { return "subnet " + x[0] + ", " + x[1]; }).join("; ") : "");
-    fill($("subnet"), [options("All subnets", subnets), options("Lowest health scores", worst.slice(0, 12))]);
+    fill($("subnet"), subnets.map(function (s) { var o = el("option", "", s[0] + (s[1] ? "  " + s[1] : "")); o.value = s[0]; names[s[0]] = s[1]; return o; }));
     $("subnet").disabled = false;
-    fill($("examples"), [el("span", "", "Examples from " + day(KEPT) + ":")].concat(EXAMPLES.map(function (e) {
+    function button(set, e) {
       var b = el("button", "", e.text + " (" + e.sn + ")");
       b.type = "button";
-      b.onclick = function () { start(KEPT, e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
+      b.setAttribute("data-of", set.dir + e.sn);
+      b.onclick = function () { start(set, e.sn, e.set); if (e.set) document.querySelector(innerWidth > 760 ? "#whatif" : ".answer").scrollIntoView(); };
       return b;
-    })));
+    }
+    fill($("examples"), [el("span", "", "What would Yuma3 change on")].concat(FIRST.filter(function (n) { return has(LATEST, n); }).map(function (n) {
+      return button(LATEST, { text: names[n] || "subnet", sn: n, set: SWITCH }); }),
+      [el("span", "", "Examples from " + day(KEPT) + ":")], EXAMPLES.map(function (e) { return button(KEPT, e); })));
   }
   function ready() {
-    var first = EXAMPLES[0];
+    var first = FIRST.filter(function (n) { return has(LATEST, n); })[0];
     lists();
-    if (!fromAddress()) start(has(LATEST, first.sn) ? LATEST : KEPT, first.sn, undefined, { quiet: true, head: first.head });
+    if (!fromAddress()) start(LATEST, first || LATEST.index.subnets[0][0], SWITCH, { quiet: true });
   }
   function day(set) { return set.index.when.split(",")[0]; }
   function byScore(set) { return set.index.subnets.slice().sort(function (a, b) { return a[2] - b[2] || a[0] - b[0]; }); }
@@ -222,7 +221,6 @@ var subnetlintIndex, subnetlintData;
   function toFix(node, text) { node.textContent = ""; node.appendChild(el("b", "", "What to change: ")); node.appendChild(document.createTextNode(text)); return node; }
   function show(d) {
     var given = wanted, first = d.findings[0], split = d.emission_split, index = given.set.index;
-    if (given.more.head && given.more.head !== first.head && given.set === LATEST) return start(KEPT, d.netuid, given.wish, { quiet: true });
     from = given.set; now = d; subnet = Yuma.load(d); runs = {};
     $("subnet").value = String(d.netuid);
     d.raters.sort(function (a, b) { return subnet.stake[b] - subnet.stake[a] || a - b; });
@@ -313,7 +311,7 @@ var subnetlintIndex, subnetlintData;
     var blocks = Yuma.nextEpochBlock(subnet) - subnet.block + (state.epochs - 1) * p.tempo;
     slider("epochs", state.epochs, state.epochs === 1 ? "the next payout" : state.epochs + " payouts");
     $("epochshint").textContent = "About " + duration(blocks) + " after the snapshot. There is a payout every " + duration(p.tempo) + " (an epoch).";
-    each($("examples").querySelectorAll("button"), function (b, i) { b.setAttribute("aria-pressed", String(EXAMPLES[i].sn === now.netuid && now.block === KEPT.index.block)); });
+    each($("examples").querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-of") === from.dir + now.netuid)); });
   }
 
   /* Between which values does kappa make no difference here? Tried out step by step, a few at a time. */
@@ -513,10 +511,10 @@ var subnetlintIndex, subnetlintData;
     $("all").hidden = now.raters.length <= SHORT + 1 && miners.length <= SHORT + 1;
     $("all").textContent = state.all ? "Show fewer" : "Show everybody (" + many(now.raters.length, "validator") + ", " + many(miners.length, "miner") + ")";
 
-    var at = " --netuid " + now.netuid + " --block " + now.block, uvx = "uvx --from " + REPO + " subnetlint ";
-    $("cmdscan").textContent = uvx + "scan" + at;
+    var at = " --netuid " + now.netuid + " --block " + now.block;
+    $("cmdscan").textContent = "subnetlint scan" + at;
     $("cmdlabel").textContent = set.length ? "What your change would do" : "What the next payouts bring with its own settings";
-    $("cmdforecast").textContent = uvx + "forecast" + at + set.map(function (c) { return " --set " + c[0] + "=" + c[2]; }).join("") + (state.epochs > 1 ? " --epochs " + state.epochs : "");
+    $("cmdforecast").textContent = "subnetlint forecast" + at + set.map(function (c) { return " --set " + c[0] + "=" + c[2]; }).join("") + (state.epochs > 1 ? " --epochs " + state.epochs : "");
     toAddress(isNew);
   }
   function soon() {                                  // the control moves at once, the calculation follows at most once per frame

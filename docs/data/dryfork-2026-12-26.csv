@@ -1,0 +1,21 @@
+netuid,epoch,change,uids,moved,incentive_steps,dividends_steps,unchanged_steps,opened_votes,steps_with_them,seconds,dryfork_seconds,note
+13,9785974,"--split miner=33,validator=rest",253,252,,,,,,,42.906,"divides the pay after the epoch, not compared here"
+13,9785974,--set activity_cutoff_factor=1000,256,0,48,8,48,2,0,0.0072,26.86,
+13,9785974,--silence 89,253,47,29,15,48,2,0,0.0027,13.054,
+13,9785974,--set yuma3_enabled=on,253,7,48,2,48,2,0,0.0043,14.085,
+44,9785943,"--split owner=18,validator=41,miner=rest",12,11,,,,,,,46.183,"divides the pay after the epoch, not compared here"
+44,9785943,--set epoch_consensus=null,256,25,0,0,0,0,,0.0100,34.031,
+44,9785943,--set activity_cutoff_factor=1000,16,0,0,0,0,0,,0.0154,14.096,
+44,9785943,"--set mechanism_split=32768,32767",17,11,0,0,0,0,,0.0101,13.438,
+44,9785943,--silence 156,12,7,0,0,0,0,,0.0059,9.922,
+44,9785943,--set yuma3_enabled=on,12,8,0,0,0,0,,0.0163,13.53,
+80,9785907,"--split miner=33,validator=rest",27,26,,,,,,,20.123,"divides the pay after the epoch, not compared here"
+80,9785907,--set activity_cutoff_factor=1000,27,3,0,0,0,0,,0.0053,26.467,
+80,9785907,--silence 44,27,9,0,0,0,0,,0.0038,11.472,
+80,9785907,--set yuma3_enabled=on,27,9,0,0,0,0,,0.0047,14.222,
+114,9785873,"--split owner=18,validator=41,miner=rest",18,16,,,,,,,29.552,"divides the pay after the epoch, not compared here"
+114,9785873,--set epoch_consensus=null,164,6,0,0,0,0,,0.0042,32.934,
+114,9785873,--set activity_cutoff_factor=1000,18,0,0,0,0,0,,0.0051,13.841,
+114,9785873,--silence 0,18,5,0,1,0,0,,0.0034,12.35,
+114,9785873,--set yuma3_enabled=on,18,5,0,0,0,0,,0.0049,14.777,
+114,9780113,--set yuma3_enabled=on,18,5,0,0,0,0,,0.0054,17.359,

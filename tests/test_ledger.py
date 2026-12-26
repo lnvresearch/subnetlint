@@ -195,3 +195,31 @@ def test_the_page(branch, subnet, tmp_path):
     text = page.read_text(encoding="utf-8")
     assert text.count("<b>1 of 1</b>") == 3 and "Seven" in text and "One set" not in text.replace("One set of forecasts committed so far", "") and "No owner" not in text
     assert re.search(r"<!-- rows -->.*<!-- /rows -->", text, re.S)
+
+
+def test_the_comparison_with_the_chains_own_code_says_what_its_table_says():
+    import csv
+    with open(os.path.join(ROOT, "docs", "data", "dryfork-2026-12-26.csv"), newline="") as fh:
+        rows = [r for r in csv.DictReader(fh)]
+    cases = [r for r in rows if not r["note"]]
+    off = [max(int(r["incentive_steps"]), int(r["dividends_steps"])) for r in cases]
+    assert (len(cases), off.count(0), off.count(1), len(rows) - len(cases), sum(r["moved"] == "0" for r in cases)) == (16, 12, 1, 4, 3)
+    rest = [r for r, x in zip(cases, off) if x > 1]
+    assert {r["netuid"] for r in rest} == {"13"} and len(rest) == 3 and {r["steps_with_them"] for r in rest} == {"0"} and max(off) == 48
+    with open(os.path.join(ROOT, "docs", "FINDINGS.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    assert text.count("| Yuma3 on |") == 5 and "0.07" in text and round(100 * 48 / 65535, 2) == 0.07
+    for r, x in zip(cases, off):
+        assert re.search(r"\| %s, %s \| .* \| %s \| %d[ |]" % (r["netuid"], r["epoch"], r["moved"], x), text), r
+
+
+def test_changes_are_read_as_dryfork_writes_them():
+    from importlib import import_module
+    d = import_module("dryforktest")
+    m = load_snapshot(os.path.join(ROOT, "tests", "fixtures", "epoch-sn44.json.gz"))
+    assert d.changed(m, "--set yuma3_enabled=on")[1] == [("yuma3", True)] and d.changed(m, "--split miner=33") is None
+    assert d.changed(m, "--set activity_cutoff_factor=1000")[1] == [("activity_cutoff", m.params.tempo)]
+    assert d.changed(m, "--set mechanism_split=32768,32767")[0].mechanism_split == [32768 / 65535, 32767 / 65535]
+    u = int(m.weights.any(axis=1).nonzero()[0][0])
+    quiet = d.changed(m, "--silence %d" % u)[0]
+    assert not quiet.weights[u].any() and m.weights[u].any() and quiet.last_update[u] == 0

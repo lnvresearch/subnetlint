@@ -162,10 +162,11 @@ def plain(f: Finding, m: Metagraph, votes: np.ndarray) -> Tuple[str, str, str]:
                "Miners: ask before you pay to register.")
         if not paid and earning:
             per_day = USUAL * (m.alpha_per_block or 0) * 7200
-            return ("Miners here compete for nothing.",
+            few = " Only %s of %s miners still have a score, so the subnet may be parked." % (_n(earning), _n(len(miners))) if earning < 0.05 * len(miners) else ""
+            return ("Miners' scores pay nothing here.",
                     "The owner has set the miners' share of new tokens to 0%% (default: 41%%). %s still %s a score that normally means pay. Here it pays "
-                    "0 alpha a day; with the default it would pay about %s." % (
-                        _many(earning, "miner"), "has" if earning == 1 else "have", _n(per_day * net)), fix)
+                    "0 alpha a day; with the default it would pay about %s.%s" % (
+                        _many(earning, "miner"), "has" if earning == 1 else "have", _n(per_day * net), few), fix)
         if not paid:
             return ("Nothing is set aside for miners.", ("The owner has set the miners' share of new tokens to 0%% (default: 41%%), and no miner "
                     "has a score. %s" % burned).strip(), fix)
