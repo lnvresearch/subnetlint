@@ -69,7 +69,8 @@ or newer.
 
 Weight files have the shape the SDK's `set_weights` takes. Reports, forecasts and snapshots are plain JSON with stable rule
 codes. `--network` accepts any node URL, `--block` any past block. A rule is a small pure function with a
-[documented way to add one](ARCHITECTURE.md). The pytest plugin works with any Python subnet template.
+[documented way to add one](ARCHITECTURE.md). The pytest plugin runs against the scoring
+function of the official subnet template: [a tested example](../examples/subnet-template), repeatable in two minutes.
 
 ## Go-to-market
 

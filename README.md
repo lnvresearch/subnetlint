@@ -251,6 +251,8 @@ def test_cheater_is_clipped(make_subnet, run_yuma):
     assert run_yuma(m.weights, m.stake, m.validator_permit).validator_trust[cheater] < 0.2
 ```
 
+[examples/subnet-template](examples/subnet-template) runs the plugin on the scoring function of the official Bittensor subnet template.
+
 Other fixtures: `make_subnet_series`, `lint_subnet`. More in
 [examples/test_my_incentive_mechanism.py](examples/test_my_incentive_mechanism.py). `subnetlint sim --scenario copier`
 builds a synthetic broken subnet from the command line; the scenarios are `whale`, `copier`, `clones`, `stale`, `dead_miners`,
