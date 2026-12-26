@@ -48,7 +48,8 @@
       that nothing changes.</li>
     <li><b>Which forecast counts.</b> The newest one whose commit GitHub had before the block of the change was made. Files are added and never edited:
       <a href="https://github.com/lnvresearch/subnetlint/commits/ledger/forecasts">the history of the branch</a> shows it, and
-      <code>python tools/ledger.py check</code> tests it.</li>
+      <code>python tools/ledger.py check</code> tests it. Each file is also entered in the public log of Sigstore, which has its own clock:
+      <code>gh attestation verify FILE --repo lnvresearch/subnetlint</code>.</li>
     <li><b>Which changes count.</b> All that the chain has a record of, also those undone the same day. The miners' share has to move by at least 0.05 points. If
       the setting changes again before a payout, or something cannot be compared, the row stays and says so.</li>
   </ul>

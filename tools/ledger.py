@@ -337,9 +337,10 @@ def summary(rows: List[Dict[str, Any]]) -> str:
     return "<table><tr><th>Right at payout</th>%s</tr>\n%s</table>" % ("".join("<th>%d</th>" % k for k in PAYOUTS), "\n".join(out))
 
 
-def table(rows: List[Dict[str, Any]]) -> str:
+def table(rows: List[Dict[str, Any]], looked_at: int = 0) -> str:
     if not rows:
-        return "<p>No owner has changed one of these settings since the first forecast was committed. The first rows appear here within a day of a change.</p>"
+        return "<p>%sThe first rows appear here within a day or two of a change.</p>" % (
+            "No owner has changed one of these settings between the first forecast and block %d. " % looked_at if looked_at else "")
     head = "<tr><th>Subnet</th><th>Change</th><th>Forecast committed</th>%s</tr>" % "".join('<th>Payout %d</th>' % k for k in PAYOUTS)
     out = []
     for r in sorted(rows, key=lambda r: (-r["block"], r["netuid"])):
@@ -365,11 +366,11 @@ def page(where: str, path: str, extra: Optional[str] = None) -> None:
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     state = "<p>%s committed so far%s.</p>" % ("%d sets of forecasts" % len(names) if len(names) != 1 else "One set of forecasts",
-                                             ', the newest <a href="%s">from block %d</a>' % (URL + "forecasts/%d.json" % names[-1], names[-1]) if names else "")
+                                             (', the newest <a' if len(names) > 1 else ', <a') + ' href="%s">from block %d</a>' % (URL + "forecasts/%d.json" % names[-1], names[-1]) if names else "")
     a, b = "<!-- rows -->", "<!-- /rows -->"
     if text.count(a) != 1 or text.count(b) != 1:
         raise SystemExit("no place for the rows in %s" % path)
-    new = text[:text.index(a) + len(a)] + "\n" + state + "\n" + summary(book["rows"]) + "\n" + table(book["rows"]) + "\n" + text[text.index(b):]
+    new = text[:text.index(a) + len(a)] + "\n" + state + "\n" + summary(book["rows"]) + "\n" + table(book["rows"], book["looked_at"]) + "\n" + text[text.index(b):]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(new)
 

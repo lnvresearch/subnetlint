@@ -68,6 +68,10 @@ def test_two_real_changes_give_what_the_published_tables_have():
         assert got["right"] and got["total_right"] and got["total_right_if_nothing_changed"] == (want["payout"] == 1)
 
 
+def test_no_change_is_only_claimed_for_blocks_that_were_looked_at():
+    assert "No owner" not in ledger.table([]) and "between the first forecast and block 1700." in ledger.table([], 1700)
+
+
 def switchtest_shares():
     return os.path.join(ROOT, "docs", "data", "miners-share-2026-12-24.csv")
 
@@ -189,7 +193,7 @@ def test_the_page(branch, subnet, tmp_path):
     ledger.write(str(branch / "forecasts" / "2000.json"), 2000, T0, {7: ledger.standing(subnet)})
     ledger.main(["page", str(branch), str(page), str(branch / "forecasts" / "2000.json")])
     text = page.read_text(encoding="utf-8")
-    assert "2 sets of forecasts committed so far" in text and "No owner has changed" in text and "This copy has no rows" not in text
+    assert "2 sets of forecasts committed so far" in text and "No owner" not in text and "The first rows appear" in text and "This copy has no rows" not in text
     ledger.main(["score", str(branch)], lambda: Chain(subnet, {0: .41, 1210: .3}, 3600))
     ledger.main(["page", str(branch), str(page)])
     text = page.read_text(encoding="utf-8")
