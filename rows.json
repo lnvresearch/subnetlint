@@ -1,1 +1,3 @@
-{"looked_at":9806470,"rows":[]}
+{"looked_at":9812023,"rows":[
+{"netuid":111,"what":"miners_share","block":9811687,"time":1798344696,"before":[0.0,0.0,0.26,0.41,0.304],"after":[0.0,0.0,0.26,0.41,0.33],"last_epoch":9811436,"tempo":360,"first":9811796,"payouts":{"1":{"block":9811796,"forecast":2245.48,"chain":2376.0,"total_right":false,"total_right_if_nothing_changed":false,"misplaced":0.027466,"misplaced_with_last_scores":0.027481,"right":true,"right_with_last_scores":true}},"name":"Claims","forecast":9806400,"committed":1798282150}
+]}
