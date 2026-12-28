@@ -81,6 +81,8 @@ def node():
     s.send(s.w.coldkey, "SubtensorModule", "trigger_epoch", {"netuid": n})
     asked, regular = value("PendingEpochAt"), value("LastEpochBlock") + 360
     print("the owner's epoch comes in block %d, the regular one was due in %d" % (asked, regular), flush=True)
+    while c.head()[1] < asked - 78:                                 # forecast reads the last block that is final, a few behind the newest
+        time.sleep(0.1)
     words = hp(n, "bonds_penalty", "0.5")
     run("after an epoch the owner asked for", words + ["--network", url], "refuses this until block %d," % asked)
     while sub.get_block_number(None) < asked - 1:

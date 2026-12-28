@@ -23,7 +23,9 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
-      - run: pip install --no-cache-dir "subnetlint==0.7.0" ${{ matrix.sdk }}
+      - run: |
+          set -o pipefail
+          pip install --no-cache-dir "subnetlint==0.7.0" ${{ matrix.sdk }} 2>&1 | tail -12 | tee "$RUNNER_TEMP/output.txt"
       - if: matrix.part == 'node'
         run: |
           docker run -d --name node -p 127.0.0.1:9944:9944 ghcr.io/raofoundation/subtensor-localnet:v603
