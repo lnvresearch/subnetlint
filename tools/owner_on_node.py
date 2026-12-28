@@ -77,6 +77,8 @@ class Bench:
         """Everything this key signed in these blocks: (block, "" or the chain's error)."""
         from async_substrate_interface.sync_substrate import ExtrinsicReceipt
         out = []
+        if last - first > 200:
+            raise SystemExit("blocks %d to %d: the node no longer has the state of all of them" % (first, last))
         for b in range(first, last + 1):
             h = self.hash(b)
             for i, x in enumerate(self.c.call("chain_getBlock", [h])["block"]["extrinsics"]):
@@ -118,7 +120,9 @@ class Bench:
             agree = now == (not error) and value in ("", "yes")
             agree = agree and all(error == e for start, e in WHY.items() if not now and why.startswith(start))
         self.rows.append([part, case, line, via, block, "accepted" if not error else error, "yes" if now else "no", why, value, "yes" if agree else "NO"])
-        print("ok  " if agree else "FAIL", part, case, "|", line, "| btcli:", via, "| block", block, "chain:", error or "accepted", "| ours:", now, why[:150], "|", value, flush=True)
+        if part == "command" or not agree:
+            print("ok  " if agree else "FAIL", case, "|", line, "| btcli:", via[:15], "| block", block, "chain:", error or "accepted", "| ours:", "yes" if now else "no, " + why[:110],
+                  "| stored: " + value if value else "", flush=True)
 
     def command(self, case, line, function, params, stranger=False):
         """Part 1. ``case`` starts with the word that has to be in our reason, if we say no."""
@@ -179,6 +183,8 @@ class Bench:
         for a, b in turns:
             if b[1]:                                        # refused, then accepted: the block we named beforehand
                 print("     %s: refused in block %d, accepted in block %d; named beforehand: %d" % (case, a[0], b[0], a[2]), flush=True)
+        same = sum(r[-1] == "yes" for r in self.rows if r[1] == case)
+        print("     %s: blocks %d to %d, %d tried, %d accepted, same answer as ours in %d" % (case, taken[0][0], taken[-1][0], len(taken), sum(t[1] for t in taken), same), flush=True)
         if not {True, False} <= {t[1] for t in taken}:
             raise SystemExit("%s: this was to show both a yes and a no" % case)
 
@@ -200,7 +206,8 @@ def main(a):
 
     b.root("sudo_set_tempo", netuid=b.n, tempo=TEMPO)
     b.root("sudo_set_commit_reveal_weights_enabled", netuid=b.n, enabled=False)
-    b.root("sudo_set_admin_freeze_window", window=10)       # as on the main network
+    b.root("sudo_set_admin_freeze_window", window=10)       # these two as on the main network; the second is 1 on this node
+    b.root("sudo_set_subnet_emission_weights_rate_limit", rate_limit=360)
     lim = btcli.read_limits(b.c.query(btcli.limit_keys(b.n, 21), b.hash(b.top())))
     print("runtime", b.sub.rpc_request("state_getRuntimeVersion", [])["result"]["specVersion"], "limits", lim, flush=True)
     try:
@@ -270,7 +277,7 @@ def main(a):
         b.root("sudo_set_owner_hparam_rate_limit", epochs=2)
         for case, limit, pause, make in (
                 ("the end of the pause of two epochs", 14, 2 * TEMPO, penalty),
-                ("the end of the pause for the emission", 39, 360, lambda k: b.compose(split, parts(0, 0, 0.1, 0.4 + k / 1000)))):
+                ("the end of the pause for the emission", 39, 360, lambda k: b.compose(split, parts(0, 0, 0.1, 0.3 + k / 1000)))):
             last = btcli.read_limits(b.c.query(btcli.limit_keys(b.n, limit), b.hash(b.top())))["last"]
             end = max(last + pause, b.top() + 12)
             if end > last + pause:                          # the last change is too long ago: make a new one, outside the freeze
@@ -280,6 +287,8 @@ def main(a):
                     new = btcli.read_limits(b.c.query(btcli.limit_keys(b.n, limit), b.hash(b.top())))["last"]
                     if new != last:
                         break
+                else:
+                    raise SystemExit("%s: no change was accepted" % case)
                 end = new + pause
             b.wait_for(end - 14)
             b.sweep(case, limit, end - 12, end + 12, make)

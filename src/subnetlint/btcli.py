@@ -211,7 +211,7 @@ def acceptance(m: Metagraph, limit: int, lim: Dict[str, int]) -> Dict[str, Any]:
     def frozen(block: int) -> bool:
         if m.pending_epoch and block < m.pending_epoch:
             return True
-        due = last + tempo
+        due = max(last, m.pending_epoch or 0) + tempo       # an epoch the owner asked for has run by now, and the count starts from it
         while due <= block:                             # the epoch itself runs first in its block, then changes are taken again
             due += tempo
         return tempo > 0 and due - block < lim["freeze"]

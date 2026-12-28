@@ -112,6 +112,10 @@ def test_the_freeze_before_an_epoch(m):
     assert btcli.acceptance(m, 21, dict(LIM, last=99_995))["from_block"] == 100_720
     m.block, m.pending_epoch = 100_100, 100_108             # an epoch the owner has asked for freezes until it runs
     assert btcli.acceptance(m, 21, LIM)["from_block"] == 100_108
+    m.block, m.pending_epoch = 100_349, 100_355             # it runs shortly before the regular one, which then does not come
+    assert btcli.acceptance(m, 21, LIM)["from_block"] == 100_355
+    m.block = 100_354
+    assert btcli.acceptance(m, 21, LIM)["now"]
 
 
 def test_alpha_values_need_liquid_alpha_first(m):

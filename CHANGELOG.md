@@ -10,6 +10,8 @@
 * **Corrected: two changes the chain refuses, and `forecast btcli ...` said nothing stood in the way.** `alpha_low` and `alpha_high` are taken only while liquid alpha is on.
   `epoch_consensus` cannot be switched while committed weights wait to be revealed, which with commit-reveal on is nearly always. Both are said now, and with `--set` the
   btcli line for liquid alpha comes before the ones that need it.
+* **Corrected: the block named after an epoch the owner asked for.** Once it has run, the count to the next one starts again, and changes are open. If the regular epoch was due
+  fewer than ten blocks after it, `forecast btcli ...` named a block up to nine too late.
 * `dry-run` names the program it does not start, and no longer stops when Python asks `file` about its own program (`platform.architecture()`).
 
 ## 0.6.0 (2026-12-28)
