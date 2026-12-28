@@ -257,8 +257,13 @@ def cmd_dry_run(args) -> int:
         sys.stderr.flush()
         os._exit(code)              # validators run for ever, and this may be a thread of the SDK
 
+    def refused(why: str) -> None:
+        sys.stdout.flush()
+        print("error: %s" % why, file=sys.stderr, flush=True)
+        os._exit(1)
+
     try:
-        dryrun.run(target, rest, args.module, weights, lambda op: _say("%s was not sent" % op))
+        dryrun.run(target, rest, args.module, weights, lambda op: _say("%s was not sent" % op), refused)
     except dryrun.NotSent as ex:
         raise ValueError(str(ex)) from None
     raise ValueError("%s ended without setting weights" % target)

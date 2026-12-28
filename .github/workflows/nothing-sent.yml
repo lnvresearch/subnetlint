@@ -1,0 +1,50 @@
+# Does a dry run on the Bittensor SDK 10 send nothing? Every way of sending, against a node that runs only inside this job, with keys made
+# there that could send. The same calls without a dry run have to arrive, or the test proves nothing. See tools/nothing_sent.py.
+name: nothing-sent
+on:
+  push:
+    paths: ["src/subnetlint/dryrun.py", "tools/nothing_sent.py", ".github/workflows/nothing-sent.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: ghcr.io/raofoundation/subtensor-localnet:v603
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sdk: "10.3.0", chain: "2.0.2"}
+          - {sdk: "10.3.1", chain: "2.0.3"}
+          - {sdk: "10.3.2", chain: "2.0.4"}
+          - {sdk: "10.4.0", chain: "2.1.0"}
+          - {sdk: "10.4.1", chain: "2.2.0"}
+          - {sdk: "10.5.0", chain: "2.2.1"}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install -e . "bittensor==${{ matrix.sdk }}" "async-substrate-interface==${{ matrix.chain }}"
+      - run: docker run -d --name node -p 127.0.0.1:9944:9944 "$IMAGE"
+      - name: Wait for blocks
+        run: |
+          for i in $(seq 90); do
+            n=$(curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}' http://127.0.0.1:9944 \
+              | python -c 'import json,sys; print(int(json.load(sys.stdin)["result"]["number"], 16))' 2>/dev/null || echo 0)
+            [ "$n" -gt 3 ] && { echo "block $n"; exit 0; }
+            sleep 2
+          done
+          docker logs node 2>&1 | tail -50; exit 1
+      - run: python tools/nothing_sent.py ws://127.0.0.1:9944 --report nothing-sent.md
+      - if: always()
+        run: cat nothing-sent.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-sent-${{ matrix.sdk }}
+          path: nothing-sent.md
