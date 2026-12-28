@@ -1,12 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-28)
 
-* **`dry-run` and `sent_weights` on the Bittensor SDK 10**, releases 10.3.0 to 10.5.0; any other release of it is refused before it runs. On chain, 51 subnets name a repository
-  that asks for the SDK 10 and 34 one that asks for the SDK 11 (28 December 2026); that is what they name, not what was tried here. Every way of sending we know was
-  [tried against a local node](docs/data/nothing-sent-2026-12-28.md) with a key that could send, and nothing arrived.
-* **`dry-run` tried on code other people wrote:** the weight-setting code of 8 real subnets, picked by a rule published before the first run, ran unchanged on all 8
-  ([table, and the two runs that failed before](docs/data/real-subnets.md)).
+**If you use 0.6.0, update:** `forecast btcli ...` gave three wrong answers there, the first two entries below.
+
 * **Corrected: two changes the chain refuses, and `forecast btcli ...` said nothing stood in the way.** `alpha_low` and `alpha_high` are taken only while liquid alpha is on.
   `epoch_consensus` cannot be switched while committed weights wait to be revealed, which with commit-reveal on is nearly always. Both are said now, and with `--set` the
   btcli line for liquid alpha comes before the ones that need it.
@@ -14,6 +11,11 @@
   fewer than ten blocks after it, `forecast btcli ...` named a block up to nine too late.
 * **Asked of a real node:** 215 owner's changes sent to a local node, most of them one per block across the freeze and the end of both pauses. Our yes or no, the reason and the stored value were the same in
   all 215 ([table, and what was wrong before](docs/data/owner-on-node-2026-12-28.md)).
+* **`dry-run` and `sent_weights` on the Bittensor SDK 10**, releases 10.3.0 to 10.5.0; any other release of it is refused before it runs. On chain, 51 subnets name a repository
+  that asks for the SDK 10 and 34 one that asks for the SDK 11 (28 December 2026); that is what they name, not what was tried here. Every way of sending we know was
+  [tried against a local node](docs/data/nothing-sent-2026-12-28.md) with a key that could send, and nothing arrived.
+* **`dry-run` tried on code other people wrote:** the weight-setting code of 8 real subnets, picked by a rule published before the first run, ran unchanged on all 8
+  ([table, and the two runs that failed before](docs/data/real-subnets.md)).
 * `dry-run` names the program it does not start, and no longer stops when Python asks `file` about its own program (`platform.architecture()`).
 
 ## 0.6.0 (2026-12-28)

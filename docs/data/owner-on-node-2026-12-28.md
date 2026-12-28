@@ -30,7 +30,7 @@ If btcli refused before it sent anything, the same change was sent to the chain 
 | the end of the emission's pause of 360 blocks | 1138 to 1162 | 25 | 1 | 25 | 1150 | 1150 |
 
 ## What was wrong before
-Writing this test and running it showed three wrong answers in version 0.6.0. All three are corrected here.
+Writing this test and running it showed three wrong answers in version 0.6.0. All three are corrected in 0.7.0; if you use 0.6.0, update.
 * `alpha_low` and `alpha_high` while liquid alpha is off: we said nothing stood in the way, the chain refuses.
 * `epoch_consensus` while committed weights wait to be revealed: the same.
 * After an epoch the owner asked for, we could name a block up to nine too late.
