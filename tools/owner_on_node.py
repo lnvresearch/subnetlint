@@ -21,6 +21,7 @@ import time
 ONE = 2 ** 64 - 1
 TEMPO = 100                                 # blocks; a new subnet has 360, which would only make this slower
 WHY = {"the owner changed": "TxRateLimitExceeded", "the chain takes no": "AdminActionProhibitedDuringWeightsWindow", "the consensus cannot": "InvalidValue"}
+TAKEN = ("first change", "no pause", "outside")          # cases in which the chain has to say yes, or the test shows nothing
 KEY = ("BadOrigin", "NotSubnetOwner")       # what the chain says to a key that may not do this
 
 
@@ -52,6 +53,13 @@ class Bench:
     def wait_for(self, block):
         while self.top() < block:
             time.sleep(0.03)
+
+    def last_epoch(self):
+        last = self.sub.query("SubtensorModule", "LastEpochBlock", [self.n])
+        return int(getattr(last, "value", last))
+
+    def to_epoch(self):
+        return self.last_epoch() + TEMPO - self.top()
 
     def root(self, function, **params):
         self.s.sudo(function, params)
@@ -116,14 +124,16 @@ class Bench:
         """Part 1. ``case`` starts with the word that has to be in our reason, if we say no."""
         key, name = (self.stranger, "stranger") if stranger else (self.owner, "throwaway")
         line = line.replace("--netuid N", "--netuid %d" % self.n)
-        start, nonce = self.top(), self.nonce(key)
+        while not case.startswith("inside the freeze") and self.to_epoch() < 40:
+            time.sleep(0.2)
+        start, nonce = self.top() + 1, self.nonce(key)
         r = subprocess.run([self.program] + line.split()[1:] + ["--network", self.ws, "--wallet", name, "--wallet-hotkey", name, "--wallet-path", self.folder,
                                                                  "--yes", "--no-mev-shield", "--json"], capture_output=True, text=True, timeout=120,
                            env=dict(os.environ, BTCLI_CONFIG=os.path.join(self.folder, "btcli.yml"), HOME=self.folder, NO_COLOR="1"))
         via = "sent it"
         if self.nonce(key) == nonce:
             via = "did not send it: " + " ".join((r.stdout + r.stderr).split())[-300:]
-            start = self.top()
+            start = self.top() + 1
             self.send(self.compose(function, params), key, nonce)
             for _ in range(100):
                 if self.nonce(key) > nonce:
@@ -133,6 +143,8 @@ class Bench:
         if len(ran) != 1:
             raise SystemExit("%s: %d transactions found, 1 expected. btcli said: %s" % (line, len(ran), (r.stdout + r.stderr)[-1500:]))
         block, error = ran[0]
+        if error and case.startswith(TAKEN):
+            raise SystemExit("%s, %s: the chain said %s" % (case, line, error))
         now, why, settings = self.ours(line, block)
         self.row("command", case, line, via, block, error, now, why, "" if error else self.stored(settings, block))
         return block, error, why
@@ -188,6 +200,7 @@ def main(a):
 
     b.root("sudo_set_tempo", netuid=b.n, tempo=TEMPO)
     b.root("sudo_set_commit_reveal_weights_enabled", netuid=b.n, enabled=False)
+    b.root("sudo_set_admin_freeze_window", window=10)       # as on the main network
     lim = btcli.read_limits(b.c.query(btcli.limit_keys(b.n, 21), b.hash(b.top())))
     print("runtime", b.sub.rpc_request("state_getRuntimeVersion", [])["result"]["specVersion"], "limits", lim, flush=True)
     try:
@@ -225,8 +238,7 @@ def main(a):
 
         b.root("sudo_set_admin_freeze_window", window=60)   # btcli needs some seconds, and ten blocks here are two and a half
         for _ in range(4):
-            last = b.sub.query("SubtensorModule", "LastEpochBlock", [b.n])
-            last = int(getattr(last, "value", last))
+            last = b.last_epoch()
             b.wait_for(last + TEMPO - 59 if b.top() < last + TEMPO - 59 else last + 2 * TEMPO - 59)
             if both("inside the freeze", "bonds_penalty", "0.6", "sudo_set_bonds_penalty", {"bonds_penalty": 39321})[1]:
                 break

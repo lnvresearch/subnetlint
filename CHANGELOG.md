@@ -5,6 +5,8 @@
 * **`dry-run` and `sent_weights` on the Bittensor SDK 10**, releases 10.3.0 to 10.5.0; any other release of it is refused before it runs. On chain, 51 subnets name a repository
   that asks for the SDK 10 and 34 one that asks for the SDK 11 (28 December 2026); that is what they name, not what was tried here. Every way of sending we know was
   [tried against a local node](docs/data/nothing-sent-2026-12-28.md) with a key that could send, and nothing arrived.
+* **`dry-run` tried on code other people wrote:** the weight-setting code of 8 real subnets, picked by a rule published before the first run, ran unchanged on all 8
+  ([table, and the two runs that failed before](docs/data/real-subnets.md)).
 * **Corrected: two changes the chain refuses, and `forecast btcli ...` said nothing stood in the way.** `alpha_low` and `alpha_high` are taken only while liquid alpha is on.
   `epoch_consensus` cannot be switched while committed weights wait to be revealed, which with commit-reveal on is nearly always. Both are said now, and with `--set` the
   btcli line for liquid alpha comes before the ones that need it.

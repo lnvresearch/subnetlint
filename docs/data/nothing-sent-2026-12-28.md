@@ -33,5 +33,8 @@ call without a dry run arrived once and was counted once. The numbers below were
 | commit_timelocked_weights_extrinsic, async | 0, 0 | weights handed over | 1, 1 |
 
 The first two runs of that day stopped while the subnet was being set up, before anything was tried.
+A [later run](https://github.com/lnvresearch/subnetlint/actions/runs/52262994478) failed on four of the six releases, and in the half without a dry run or in the setup only: in no dry run of
+it was anything sent. On this node a new subnet has epochs of 10 blocks, so settings were closed nine blocks out of ten and a hidden commit could be too late to be
+revealed. The test now gives the subnet epochs of 360 blocks, as on the main network.
 
 Not covered: a connection that uses neither the SDK nor the `websockets` library, and programs started through a shell script.

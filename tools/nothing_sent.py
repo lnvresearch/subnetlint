@@ -202,6 +202,9 @@ class Setup:
         before = set(self.c.get_all_subnets_netuid())
         self.send(self.w.coldkey, "SubtensorModule", "register_network", {"hotkey": self.keys[1]})
         self.netuid = (set(self.c.get_all_subnets_netuid()) - before).pop()
+        # Here an epoch of a new subnet has 10 blocks, and so has the time before it in which settings are closed: open one block in ten.
+        self.sudo("sudo_set_admin_freeze_window", {"window": 0})
+        self.sudo("sudo_set_tempo", {"netuid": self.netuid, "tempo": 360})
         self.sudo("sudo_set_weights_set_rate_limit", {"netuid": self.netuid, "weights_set_rate_limit": 0})
         self.sudo("sudo_set_stake_threshold", {"min_stake": 0})
         key = int(self.c.substrate.query("SubtensorModule", "WeightsVersionKey", [self.netuid]).value or 0)
