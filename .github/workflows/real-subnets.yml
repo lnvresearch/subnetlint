@@ -1,0 +1,55 @@
+# subnetlint dry-run on the published validator code of real subnets, each at a fixed commit and unchanged. See tools/real_subnets/run.py.
+#
+# This runs other people's code, so it has a file of its own, may only read this repository, has no secrets, no identity, no environment and no
+# cache, keeps no credentials on the disk, and ends after 25 minutes. Transactions could only go to the node inside the job.
+# Which subnets: a rule written down before the first run, see docs/data/real-subnets.md. Every result is published there, failures too.
+name: real-subnets
+on:
+  push:
+    paths: ["src/subnetlint/dryrun.py", "tools/real_subnets/*", "tools/nothing_sent.py", ".github/workflows/real-subnets.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  subnet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {netuid: 80, repository: openroboto-ai/openroboto-subnet, commit: 822e3b668c05ff5cfa2328ed2ff6b4a6cd5dfc70, python: "3.12", install: "-r code/requirements.txt"}
+          - {netuid: 1, repository: macrocosm-os/apex, commit: 1ca51f65e3de62c060d47185c465f3e76d9503c6, python: "3.12", install: "./code/shared/common ./code/src/validator"}
+          - {netuid: 4, repository: manifold-inc/targon, commit: ea2ec08acb48208d908635318148c5c724a9294a, python: "3.12", install: "-r code/weights-api/requirements.txt"}
+          - {netuid: 5, repository: hone-subnet-org/hone-subnet, commit: 5cb091f0acd94ffc1655ad7a7b4eebc4894c69b7, python: "3.12", install: "./code"}
+          - {netuid: 6, repository: numinouslabs/numinous, commit: 0ddaba5006e01a62eaa42f2684a052e8de770b6a, python: "3.12", install: "-r code/requirements.txt"}
+          - {netuid: 8, repository: taoshidev/vanta-network, commit: afe9855430a86f01e4eebd644aa5e943bba1e67a, python: "3.12", install: "-r code/requirements.txt"}
+          - {netuid: 10, repository: Pareton-ai/pareton, commit: 9745a76037b843707fb561ca94e753b86ece2a08, python: "3.12", install: "-r code/requirements.txt"}
+          - {netuid: 11, repository: trajectoryRL/trajectoryRL, commit: ce7313ce9e95e88f05ef05787517a41658212c3e, python: "3.12", install: "./code"}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.commit }}
+          path: code
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with: {python-version: "${{ matrix.python }}"}
+      - name: Start a local node
+        run: docker run -d --name node -p 127.0.0.1:9944:9944 ghcr.io/raofoundation/subtensor-localnet:v603
+      - name: Install what the subnet asks for, then subnetlint
+        run: |
+          set -o pipefail
+          { pip install ${{ matrix.install }} && pip install . ; } 2>&1 | tail -40 | tee output.txt
+      - name: Let a program listen on port 80, as subnet 4 does
+        run: sudo sysctl -q net.ipv4.ip_unprivileged_port_start=80
+      - name: Dry run
+        run: |
+          set -o pipefail
+          python tools/real_subnets/run.py ${{ matrix.netuid }} --code code --out result.json 2>&1 | tee output.txt
+      - name: The end of the output, readable without signing in
+        if: always()
+        run: python -c 'import re; t = re.sub(r"\x1b\[[0-9;]*m", "", open("output.txt").read())[-5000:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
