@@ -41,8 +41,10 @@ def main(a):
     folder = tempfile.mkdtemp()
     w = bt.Wallet(name="throwaway", hotkey="throwaway", path=folder)
     w.create_new_coldkey(use_password=False, overwrite=True)
-    phrase = bt.Keypair.generate_mnemonic()
-    w.regenerate_hotkey(mnemonic=phrase, use_password=False, overwrite=True)
+    w.create_new_hotkey(use_password=False, overwrite=True)
+    phrase = bt.Keypair.generate_mnemonic() if a.netuid in WHOLE else ""       # subnet 4 takes its key from the environment
+    print("=" * 20, flush=True)
+    a.code = os.path.abspath(a.code)
     log, weights, snap = (os.path.join(folder, x) for x in ("requests", "weights.json", "subnet.json.gz"))
     open(log, "w").close()
     subnetlint = [sys.executable, "-m", "subnetlint"]
@@ -53,7 +55,7 @@ def main(a):
     relay = subprocess.Popen([sys.executable, os.path.join(HERE, os.pardir, "nothing_sent.py"), "ws://127.0.0.1:9944", "--relay", log])
     time.sleep(2)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB", "ACTIONS", "RUNNER", "INPUT"))}
-    env.update(SUBNET=str(a.netuid), SUBNET_CODE=os.path.abspath(a.code), NODE=RELAY, WALLETS=folder, HOME=folder, PYTHONUNBUFFERED="1")
+    env.update(SUBNET=str(a.netuid), SUBNET_CODE=a.code, NODE=RELAY, WALLETS=folder, HOME=folder, PYTHONUNBUFFERED="1")
     target = os.path.join(HERE, "start.py")
     if a.netuid in WHOLE:
         target = os.path.join(a.code, WHOLE[a.netuid])
@@ -81,9 +83,9 @@ def main(a):
            "passed": code == 0 and right and submitted == 0}
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
-    text = re.sub(r"\x1b\[[0-9;]*m", "", text.replace(phrase, "(phrase)"))
-    print(text[-5000:])
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text.replace(phrase, "(phrase)") if phrase else text)
     print("RESULT " + json.dumps(out))
+    print(text[-2500:])
     return 0 if out["passed"] else 1
 
 

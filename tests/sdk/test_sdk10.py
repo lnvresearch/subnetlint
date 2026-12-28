@@ -225,3 +225,4 @@ def test_code_that_sends_past_the_sdk_ends_even_if_it_catches_everything(tmp_pat
 def test_the_other_ways_stay_closed(tmp_path, extra, text):
     r = dry_run(tmp_path, "--uid", "139", extra=extra)
     assert r.returncode == 1 and text in r.stderr, r.stdout + r.stderr
+    assert "subprocess" not in extra or "-c 1)" in r.stderr           # and it says which program that was

@@ -292,7 +292,7 @@ def _no_way_around(other_ways: Tuple[str, ...]) -> None:
             return
         text = " ".join(os.fsdecode(w) for w in words if isinstance(w, (str, bytes, os.PathLike)))     # may be a line for a shell
         if any(os.path.basename(w.strip("'\"();&|`$")).startswith(("python", "btcli", "uv")) for w in text.split()):
-            raise NotSent("a dry run starts no other Python program: that one could send for real")
+            raise NotSent("a dry run starts no other Python program: that one could send for real (%s)" % text[:200])
 
     sys.addaudithook(hook)
     for name in ("popen_spawn_posix", "popen_forkserver", "popen_spawn_win32"):

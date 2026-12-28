@@ -22,7 +22,7 @@ jobs:
           - {netuid: 80, repository: openroboto-ai/openroboto-subnet, commit: 822e3b668c05ff5cfa2328ed2ff6b4a6cd5dfc70, python: "3.12", install: "-r code/requirements.txt"}
           - {netuid: 1, repository: macrocosm-os/apex, commit: 1ca51f65e3de62c060d47185c465f3e76d9503c6, python: "3.12", install: "./code/shared/common ./code/src/validator"}
           - {netuid: 4, repository: manifold-inc/targon, commit: ea2ec08acb48208d908635318148c5c724a9294a, python: "3.12", install: "-r code/weights-api/requirements.txt"}
-          - {netuid: 5, repository: hone-subnet-org/hone-subnet, commit: 5cb091f0acd94ffc1655ad7a7b4eebc4894c69b7, python: "3.12", install: "./code"}
+          - {netuid: 5, repository: hone-subnet-org/hone-subnet, commit: 5cb091f0acd94ffc1655ad7a7b4eebc4894c69b7, python: "3.12", install: "./code[chain]"}
           - {netuid: 6, repository: numinouslabs/numinous, commit: 0ddaba5006e01a62eaa42f2684a052e8de770b6a, python: "3.12", install: "-r code/requirements.txt"}
           - {netuid: 8, repository: taoshidev/vanta-network, commit: afe9855430a86f01e4eebd644aa5e943bba1e67a, python: "3.12", install: "-r code/requirements.txt"}
           - {netuid: 10, repository: Pareton-ai/pareton, commit: 9745a76037b843707fb561ca94e753b86ece2a08, python: "3.12", install: "-r code/requirements.txt"}
@@ -52,4 +52,4 @@ jobs:
           python tools/real_subnets/run.py ${{ matrix.netuid }} --code code --out result.json 2>&1 | tee output.txt
       - name: The end of the output, readable without signing in
         if: always()
-        run: python -c 'import re; t = re.sub(r"\x1b\[[0-9;]*m", "", open("output.txt").read())[-5000:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
+        run: python -c 'import re; t = re.sub(r"\x1b\[[0-9;]*m", "", open("output.txt").read()).split("=" * 20)[-1][-3800:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
