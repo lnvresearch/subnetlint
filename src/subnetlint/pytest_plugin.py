@@ -7,7 +7,7 @@ make_subnet_series factory for consecutive snapshots (needed for lagged-copy det
 lint_subnet        ``lint`` bound as a fixture
 run_yuma           offline consensus on plain arrays
 run_forecast       next epoch of a snapshot, with changed weights or settings (``subnetlint.forecast.forecast``)
-sent_weights       the weights your own code sets with the Bittensor SDK 11 during the test, which are not sent
+sent_weights       the weights your own code sets with the Bittensor SDK 11 or 10 during the test, which are not sent
 chain_snapshot     a recorded snapshot loaded from ``--subnetlint-snapshot=FILE`` (skips if absent)
 """
 from __future__ import annotations

@@ -35,6 +35,8 @@ material and issues no extrinsics.
 **The official tools stay outside.** `btcli.py` reads an owner's command line itself, so the SDK need not be installed; `tests/sdk` compares it with the SDK's
 own functions, on every push and once a week. `dryrun.py` is the one part that imports the SDK, and only to hold it back: it replaces `Executor`, through which
 the SDK sends everything, and refuses `author_*` requests in `RpcSession`, through which every request to a node goes. If either is not where version 11 has it, nothing is run.
+The SDK 10 sends in other places, so its releases are named one by one: the functions that set weights hand them over, `sign_and_send_extrinsic` reports, `submit_extrinsic` and any
+request to submit on a `websockets` connection are refused. `tools/nothing_sent.py` tries every way against a local node, in a dry run and without.
 
 **One consistent block.** All reads for a scan are pinned to the same finalized block hash, so a metagraph is a coherent
 snapshot even while the chain moves. `--block N` pins an earlier one; if the node has discarded that state, it is read from

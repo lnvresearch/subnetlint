@@ -410,7 +410,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_forecast, command=None)
 
     s = sub.add_parser("dry-run", parents=[net], help="run your validator as it is and forecast the weights it sets, without sending them",
-                       description="Run validator code written for the Bittensor SDK 11, unchanged, until it sets weights for the first time. "
+                       description="Run validator code written for the Bittensor SDK 11 or 10 (10.3.0 to 10.5.0), unchanged, until it sets weights for the first time. "
                                    "They are not sent: you see what they would do to its trust and dividends on the subnet as it is now. "
                                    "Options for subnetlint go before the file, what follows the file is passed on to it.")
     s.add_argument("--uid", help="validator uid or hotkey (default: the hotkey of the wallet the code uses)")

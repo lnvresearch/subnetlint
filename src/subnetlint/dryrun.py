@@ -49,7 +49,7 @@ def _sdk() -> Tuple[Any, Any, Any]:
     try:
         importlib.import_module("bittensor")
     except ImportError:
-        raise ValueError("a dry run needs the Bittensor SDK 11 in the same environment: pip install bittensor") from None
+        raise ValueError("a dry run needs the Bittensor SDK in the same environment: pip install bittensor") from None
     try:
         executor = importlib.import_module("bittensor.executor").Executor
         session = importlib.import_module("bittensor._transport.rpc").RpcSession

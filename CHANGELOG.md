@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **`dry-run` and `sent_weights` on the Bittensor SDK 10**, releases 10.3.0 to 10.5.0; any other release of it is refused before it runs. On chain, 51 subnets name a repository
+  that asks for the SDK 10 and 34 one that asks for the SDK 11 (28 December 2026); that is what they name, not what was tried here. Every way of sending we know was
+  [tried against a local node](docs/data/nothing-sent-2026-12-28.md) with a key that could send, and nothing arrived.
+
 ## 0.6.0 (2026-12-28)
 
 * **`subnetlint forecast btcli ...`: the owner's own command, previewed.** Put `subnetlint forecast` in front of a `btcli hparams set` or `btcli subnets emission`

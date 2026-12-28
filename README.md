@@ -95,7 +95,7 @@ repeat it with `tools/ownertest.py`). The chain took all of them, and the check 
 as refused changes leave no trace on chain. But the limits fit: the shortest time between two changes was 365 blocks, with 360 asked for, and none came 1 to 9 blocks before an
 epoch, where the chain is closed. Not checked: whether you hold the owner's key, and whether validators are left enough by a split.
 
-**Run your validator without sending its weights.** `dry-run` starts your program unchanged, on the real Bittensor SDK (version 11), up to the first time it
+**Run your validator without sending its weights.** `dry-run` starts your program unchanged, on the real Bittensor SDK (version 11, or 10.3.0 to 10.5.0), up to the first time it
 sets weights. They are held back, and you see what they would do to the validator's trust and dividends on the subnet as it is now:
 
 ```bash
@@ -105,8 +105,12 @@ subnetlint dry-run --current current.json --min-vtrust 0.9 validator_new.py --ne
 
 The second line ends with status 2 if trust would fall below 0.9, so it can stand before a release. Without a wallet on that computer, name the validator with `--uid`.
 Other transactions of the program (serving an endpoint, for example) are held back too, and it is told that they worked. A dry run does not start if it
-does not know the SDK's version, and refuses to let the program start another Python process or load `substrateinterface` or `async_substrate_interface`, which
-could send for real. **It is not a sandbox:** what the program sends by its own connection to a node, or through a shell script it starts, is not held back.
+does not know how that SDK sends. It refuses to let the program start another Python process or load `substrateinterface` (on the SDK 11 also `async_substrate_interface`), which
+could send for real.
+**It is not a sandbox:** what the program sends without the SDK, or through a shell script it starts, is not held back.
+
+The SDK 10 is newer than version 0.6.0: `pip install git+https://github.com/lnvresearch/subnetlint`. There every way of sending we know, 22 of them, was
+[tried against a real local node](docs/data/nothing-sent-2026-12-28.md) on all six releases, with a key that could send: nothing arrived, and the same calls without a dry run did.
 In pytest, the fixture `sent_weights` does the same inside a test, [see below](#in-your-tests-pytest).
 
 ## How far to trust it
@@ -264,7 +268,7 @@ The chain then recorded 0.500 and 5.29%.
   old weights, even a perfect update looks like a loss of trust: in the test on past updates that gave 101 false alarms instead of 14.
   With `--current` the other validators are assumed to move the
   way your present code did, less what they have moved already, and what remains is the effect of your change.
-* Where the two files come from: [`dry-run -o FILE`](#with-the-official-tools) writes them for code on the Bittensor SDK 11. Other code can
+* Where the two files come from: [`dry-run -o FILE`](#with-the-official-tools) writes them for code on the Bittensor SDK 10 and 11. Other code can
   write `{uid: weight}` as JSON where it sets weights.
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable, 12 settings: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
@@ -290,7 +294,7 @@ def test_new_scoring_stays_in_consensus(chain_snapshot, run_forecast):      # py
     fc = run_forecast(chain_snapshot, uid=253, weights=new, current=old)
     assert fc.new.validator_trust[253] > 0.9
 
-def test_the_whole_validator(sent_weights, chain_snapshot, run_forecast):   # needs the Bittensor SDK 11
+def test_the_whole_validator(sent_weights, chain_snapshot, run_forecast):   # needs the Bittensor SDK
     my_validator.one_round()                                                # sets weights as always; nothing is sent
     fc = run_forecast(chain_snapshot, uid=253, weights=sent_weights[-1].weights)
     assert fc.new.validator_trust[253] > 0.9
