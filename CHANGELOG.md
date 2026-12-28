@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **`subnetlint forecast btcli ...`: the owner's own command, previewed.** Put `subnetlint forecast` in front of a `btcli hparams set` or `btcli subnets emission`
+  line. Names, units and the rescaling of the emission parts are btcli's, and the output says whether the chain would take the change now or from which block
+  on (the pause between two changes, the freeze before an epoch). A preview made with `--set` and the page end with the btcli line that makes the change.
+* **`subnetlint dry-run validator.py`: your validator unchanged, its weights held back.** Runs a program on the Bittensor SDK 11 until it first sets weights, sends
+  nothing, and forecasts what they would do. `-o` and `--current` compare two versions of the code. The pytest fixture `sent_weights` does the same in a test.
+* **Corrected: kappa is not the owner's to change.** The README named it as a question for subnet owners. On chain only the network's root account can set it.
+* A change of the emission is shown by name (`owner 18% -> 33%`) and no longer as five bare numbers.
 * **[A forecast ledger](https://lnvresearch.github.io/subnetlint/ledger/).** The daily refresh now commits, for every subnet, what each miner and validator would get if
   the owner changed the miners' share or switched Yuma3, liquid alpha or Null consensus. When an owner does, the forecast that was committed before is
   compared with the 1st, 2nd and 20th payout, beside a simple guess. Misses stay ([rules](docs/ARCHITECTURE.md#the-forecast-ledger)).

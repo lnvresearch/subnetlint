@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import math
 import textwrap
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import btcli
 from .metrics.stats import share
 from .model import Metagraph
 from .sim.epoch import TOO_OLD, U16, CannotSimulate, EpochResult, counted, next_epoch_block, regular_voters, run_epochs
@@ -91,6 +92,12 @@ def _shown(name: str, value: Any) -> str:
     if value is None or SETTINGS[name] not in ("share", "part"):
         return str(value)
     return "%.4g" % (value / U16 if SETTINGS[name] == "share" else round(value, 6))
+
+
+def _split_change(old: Sequence[float], new: Sequence[float]) -> str:
+    names = ("burned", "recycled", "owner", "validators", "miners")
+    return "emission: " + ", ".join("%s %.4g%%%s" % (n, 100 * a, " -> %.4g%%" % (100 * b) if abs(a - b) > 5e-7 else "")
+                                    for n, a, b in zip(names, old, new) if a or b)
 
 
 def _present(m: Metagraph, name: str) -> Any:
@@ -283,6 +290,8 @@ class Forecast:
     mechanism: int = 0                         # which mechanism they are for
     null: bool = False                         # does the changed subnet run Null consensus?
     after: Optional[Metagraph] = None          # the subnet with the changed settings
+    commands: List[str] = field(default_factory=list)      # the owner's btcli lines that make the change
+    acceptance: Optional[Dict[str, Any]] = None            # would the chain take it now, see ``btcli.acceptance``
 
     def clipped(self) -> List[Tuple[int, float, float]]:
         """Where the new weights lose trust: (uid, weight, consensus) for weights above consensus, largest loss first."""
@@ -309,6 +318,7 @@ class Forecast:
         inc = np.flatnonzero((b.incentive > 0) | (r.incentive > 0))
         return {"tool": "subnetlint", "kind": "forecast", "netuid": m.netuid, "name": m.name, "network": m.network, "block": m.block,
                 "epoch_block": self.block, "epochs": self.epochs, "changes": self.changes, "notes": self.notes, "uid": self.uid,
+                "commands": self.commands, "acceptance": self.acceptance,
                 "miner_incentive_moved": round(float(np.abs(r.incentive - b.incentive).sum() / 2), 6),
                 "dividends_moved": round(float(np.abs(r.dividends - b.dividends).sum() / 2), 6),
                 "alpha_per_day": {"miners": round(daily[0], 1), "validators": round(daily[1], 1)},
@@ -367,7 +377,8 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     if settings:
         cur = replace(cur, params=then.params, emission_split=then.emission_split)
         notes += idle
-        changes += ["%s: %s -> %s" % (k, _shown(k, _present(m, k)), _shown(k, v)) for k, v in settings]
+        changes += [_split_change(m.emission_split, v) if k == "emission_split" else "%s: %s -> %s" % (k, _shown(k, _present(m, k)), _shown(k, v))
+                    for k, v in settings]
         if then.params.yuma3 != m.params.yuma3 and not null:
             notes.append("Yuma counts stake inside the bonds, Yuma3 on top of them. After a switch the old bonds still count until they have "
                          "faded, so the first epochs can differ a lot from what remains: compare --epochs 1 and --epochs 150")
@@ -379,8 +390,12 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
                      % (len(m.mechanisms), ", ".join("%.4g%%" % (100 * s) for s in m.mechanism_split)))
     elif (m.params.mechanisms or 1) > 1:
         notes.append("the subnet has %d mechanisms and this snapshot has the data of the first only; record a new one" % m.params.mechanisms)
+    split = [("emission_split", then.emission_split)] if any(n in ("miners_share", "emission_split") for n, _ in settings) else []
+    commands = [btcli.command_for(m, n, v) for n, v in split + [(n, v) for n, v in settings if n not in ("miners_share", "emission_split")]]
+    if split and commands[0] is None:
+        notes.append("the subnet gives part of its emission to other subnets, and which ones is not read here, so there is no btcli line for this split")
     return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,
-                    changes, notes, uid, epochs, row, k, null, cur)
+                    changes, notes, uid, epochs, row, k, null, cur, [c for c in commands if c])
 
 
 def render_forecast(fc: Forecast, limit: int = 12) -> str:
@@ -399,6 +414,8 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
          % (m.netuid, m.name and " " + m.name, m.network, m.block, "next epoch" if fc.epochs == 1 else "%d epochs ahead," % fc.epochs, fc.block,
             fc.block - m.block)]
     L += ["change: " + c for c in fc.changes]
+    if fc.acceptance:
+        L += textwrap.wrap(btcli.describe(fc.acceptance), line_width(), subsequent_indent="       ")
     L += [x for n in fc.notes for x in textwrap.wrap("note: " + n, line_width(), subsequent_indent="      ")]
     if changed:
         mine = next((v for v in d["validators"] if v["uid"] == fc.uid), None)
@@ -436,4 +453,6 @@ def render_forecast(fc: Forecast, limit: int = 12) -> str:
         ("uid", mark), ("hotkey", lambda r: r["hotkey"][:10] + ".."), ("incentive%", cell("incentive", 100, "%.2f")),
         *([("alpha/day", cell("alpha_per_day", 1, "%.1f"))] if m.alpha_per_block and m.emission_split else []),
         ("", lambda r: "burned/recycled" if r["withheld"] else "")])]
+    if fc.commands and fc.acceptance is None:
+        L += ["", "TO MAKE THIS CHANGE (as the subnet's owner)"] + ["  " + c for c in fc.commands]
     return "\n".join(x.rstrip() for x in L) + "\n"

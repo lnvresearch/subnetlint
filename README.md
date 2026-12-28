@@ -55,14 +55,61 @@ those scores and not that they pay nothing, which is good to know before you reg
 
 | You run a... | Question | Command |
 |---|---|---|
-| validator | If I deploy this scoring code, do I keep my trust and dividends? | `subnetlint forecast --netuid 1 --uid 253 --weights new.json --current current.json` |
-| subnet | What would Yuma3 or another kappa change for my validators? | `subnetlint forecast --netuid 5 --set yuma3=on` |
+| subnet | Who gains and who loses if I send this? Would the chain take it now? | `subnetlint forecast btcli hparams set --netuid 5 --name yuma3_enabled --value true` |
+| subnet, validator | If I release this scoring code, does it keep its trust and dividends? | `subnetlint dry-run --uid 253 validator.py --netuid 1` |
 | subnet | Did anything get worse since last week? | `subnetlint scan --netuid 1 --baseline last-week.json --fail-on high` |
 | miner | Does this subnet pay miners at all? Who decides? | `subnetlint scan --netuid 60` |
 
 `subnetlint survey --html` puts every subnet on one page ([open it](https://lnvresearch.github.io/subnetlint/)):
 
 [![Overview of all 142 subnets: who holds the stake, how much of the emission reaches miners, how many miners earn](docs/overview.png)](https://lnvresearch.github.io/subnetlint/)
+
+## With the official tools
+
+Newer than 0.5.0 on PyPI. Until the next release: `pip install git+https://github.com/lnvresearch/subnetlint`
+
+**Put `subnetlint forecast` in front of your `btcli` command.** It reads the line as `btcli` does, with the same names, units and rescaling, shows
+who would earn more or less, and says whether the chain would take the change now. Nothing is signed or sent.
+
+```
+$ subnetlint forecast --block 9811700 btcli subnets emission set-value --netuid 111 --slot miner --value 40%
+subnet 111 Claims (finney)  block 9811700  next epoch around block 9811796 (in 96 blocks)
+change: emission: owner 26% -> 23.28%, validators 41% -> 36.72%, miners 33% -> 40%
+chain: refuses this until block 9812047, in about 69 minutes: the owner changed this at block 9811687, and may
+       again after 360 blocks
+...
+alpha a day: all miners 2,376 -> 2,880, validators and their stakers 2,952 -> 2,644
+
+INCENTIVE (largest changes)
+  uid  hotkey        incentive%  alpha/day
+  0    5EyBH8EkBK..  89.10       2117.0 -> 2566.1  burned/recycled
+  5    5EvTLW1Pno..  7.63        181.3 -> 219.7
+  66   5DDWdHB4tG..  2.18        51.8 -> 62.8
+  163  5HH8JzH6AH..  1.09        25.9 -> 31.4
+```
+
+It reads `btcli hparams set` for the 9 settings that change pay and that an owner may set, and `btcli subnets emission set`, `set-value`, `increase` and `decrease`.
+A preview made with `--set` or [in the browser](https://lnvresearch.github.io/subnetlint/try/) ends with the `btcli` line that makes the change,
+except for a split of the emission on a subnet that gives part of it to other subnets.
+
+What it says about the chain's limits was compared with all 114 changes of the miners' share that owners made in half a year ([rows](docs/data/owner-calls-2026-12-28.csv),
+repeat it with `tools/ownertest.py`). The chain took all of them, and the check says yes to all of them. That alone would also be true of a check that always says yes,
+as refused changes leave no trace on chain. But the limits fit: the shortest time between two changes was 365 blocks, with 360 asked for, and none came 1 to 9 blocks before an
+epoch, where the chain is closed. Not checked: whether you hold the owner's key, and whether validators are left enough by a split.
+
+**Run your validator without sending its weights.** `dry-run` starts your program unchanged, on the real Bittensor SDK (version 11), up to the first time it
+sets weights. They are held back, and you see what they would do to the validator's trust and dividends on the subnet as it is now:
+
+```bash
+subnetlint dry-run -o current.json validator.py --netuid 1            # the code you run today
+subnetlint dry-run --current current.json --min-vtrust 0.9 validator_new.py --netuid 1     # the code you want to release
+```
+
+The second line ends with status 2 if trust would fall below 0.9, so it can stand before a release. Without a wallet on that computer, name the validator with `--uid`.
+Other transactions of the program (serving an endpoint, for example) are held back too, and it is told that they worked. A dry run does not start if it
+does not know the SDK's version, and refuses to let the program start another Python process or load `substrateinterface` or `async_substrate_interface`, which
+could send for real. **It is not a sandbox:** what the program sends by its own connection to a node, or through a shell script it starts, is not held back.
+In pytest, the fixture `sent_weights` does the same inside a test, [see below](#in-your-tests-pytest).
 
 ## How far to trust it
 
@@ -219,18 +266,12 @@ The chain then recorded 0.500 and 5.29%.
   old weights, even a perfect update looks like a loss of trust: in the test on past updates that gave 101 false alarms instead of 14.
   With `--current` the other validators are assumed to move the
   way your present code did, less what they have moved already, and what remains is the effect of your change.
-* Where the two files come from: run your new code and your present code once each, and write a file where they set weights. With
-  the Bittensor SDK's `bt.set_weights(netuid, weights, ...)`, where `weights` is `{uid: weight}`:
-
-  ```python
-  if "DRY_RUN" in os.environ:                 # DRY_RUN=new.json python validator.py
-      json.dump({int(u): float(w) for u, w in weights.items()}, open(os.environ["DRY_RUN"], "w"))
-  else:
-      bt.set_weights(netuid, weights, wallet=wallet)
-  ```
+* Where the two files come from: [`dry-run -o FILE`](#with-the-official-tools) writes them for code on the Bittensor SDK 11. Other code can
+  write `{uid: weight}` as JSON where it sets weights.
 * `--mechanism K`: which mechanism the weights are for, on subnets where more than one pays.
 * `--set NAME=VALUE`, repeatable, 12 settings: `yuma3`, `liquid_alpha`, `kappa`, `bonds_penalty`, `bonds_moving_avg`, `alpha_low`,
-  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`, `emission_split`.
+  `alpha_high`, `alpha_steepness`, `activity_cutoff`, `consensus_mode`, `miners_share`, `emission_split`. An owner can change all of them
+  but `kappa`, which only the network's root account can.
   `miners_share=0.41` gives miners that part of the new tokens. What they gain comes out of the burned part first, then the recycled
   part, then validators and owner in proportion; what they lose is counted as burned. Owners mostly give it to validators or keep it, so set
   all five parts if you know them: `emission_split=0,0,0.18,0.52,0.30` (burned, recycled, owner, validators, miners; the owner can take at most
@@ -249,6 +290,11 @@ Installing the package registers a pytest plugin. No chain and no TAO needed:
 def test_new_scoring_stays_in_consensus(chain_snapshot, run_forecast):      # pytest --subnetlint-snapshot=snap.json.gz
     new, old = my_scoring(chain_snapshot), my_old_scoring(chain_snapshot)   # {uid: weight}
     fc = run_forecast(chain_snapshot, uid=253, weights=new, current=old)
+    assert fc.new.validator_trust[253] > 0.9
+
+def test_the_whole_validator(sent_weights, chain_snapshot, run_forecast):   # needs the Bittensor SDK 11
+    my_validator.one_round()                                                # sets weights as always; nothing is sent
+    fc = run_forecast(chain_snapshot, uid=253, weights=sent_weights[-1].weights)
     assert fc.new.validator_trust[253] > 0.9
 
 def test_cheater_is_clipped(make_subnet, run_yuma):

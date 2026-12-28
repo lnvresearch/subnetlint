@@ -269,3 +269,29 @@ def test_the_page_is_self_contained_and_small():
     assert set(loads) == {"data:,", "style.css", "yuma.js", "page.js"}
     assert not re.search(r"fetch\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML|document\.write|cookie|localStorage", text)
     assert sum(os.path.getsize(n) for n in names + FILES + FIXED + [os.path.join(PAGE, x, "index.js") for x in ("data", "fixed")]) < 3_500_000
+
+
+def test_the_page_prints_the_btcli_lines_of_the_command_line():
+    """``ownerCommands`` in page.js is ``command_for`` in btcli.py."""
+    from subnetlint import btcli
+
+    with open(os.path.join(PAGE, "page.js"), encoding="utf-8") as fh:
+        code = re.search(r"  function ownerCommands\(set\) \{.*?\n  \}\n", fh.read(), re.S).group()
+    jobs, want = [], []
+    for f in FILES:
+        m = webdemo.unpack(webdemo.read(f))
+        sets = [[["miners_share", s]] for s in (0.0, 0.07, 0.3, 0.41, 0.5) if s <= sum(m.emission_split)]
+        sets += [[["yuma3", True]], [["yuma3", False]], [["consensus_mode", "yuma"], ["yuma3", True]], [["kappa", 30000]]]
+        for changes in sets:
+            jobs.append([m.netuid, m.emission_split, changes])
+            lines = [btcli.command_for(m, "emission_split", split_with_miners(m.emission_split, v)) if k == "miners_share" else
+                     btcli.command_for(m, k, v) for k, v in changes]
+            want.append([x for x in lines if x])
+    script = """var Yuma = require(process.argv[1]), now;
+function total(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+%s
+console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0)).map(function (j) {
+  now = { netuid: j[0], emission_split: j[1] }; return ownerCommands(j[2]); })));""" % code
+    done = subprocess.run([NODE, "-e", script, os.path.abspath(os.path.join(PAGE, "yuma.js"))], input=json.dumps(jobs), stdout=subprocess.PIPE,
+                          universal_newlines=True, check=True)
+    assert json.loads(done.stdout) == want and sum(map(len, want)) > len(FILES)

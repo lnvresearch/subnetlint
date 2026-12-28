@@ -71,6 +71,8 @@ class FakeClient(C.Client):
     def call(self, method, params=None):
         if method == "chain_getFinalizedHead":
             return "0xabc"
+        if method == "chain_getBlockHash":
+            return "0xabc"
         if method == "chain_getHeader":
             return {"number": hex(self.blk)}
         if method == "state_queryStorageAt":

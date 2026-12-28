@@ -1,5 +1,9 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
 permissions:
   contents: read
 jobs:
@@ -20,6 +24,17 @@ jobs:
       - run: pytest -q
       - run: pytest -q examples
       - run: subnetlint sim --scenario copier --format html -o report.html
+
+  # btcli's own functions and the SDK's own way of sending, against ours. Weekly too, because the SDK moves.
+  official-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[test]" "bittensor>=11"
+      - run: pytest -q -rs tests/sdk tests/test_btcli.py
+      - run: python -c "import bittensor; print(bittensor.__version__)"
 
   # What a stranger does: install from a built wheel, without the source tree.
   package:

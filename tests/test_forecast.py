@@ -248,7 +248,7 @@ def test_the_whole_split_can_be_set(m):
     fc = forecast(m, [parse_setting("emission_split=0,0,0.33,0.34,0.33")])
     assert fc.after.emission_split == [0, 0, .33, .34, .33] and (fc.new.incentive == fc.base.incentive).all()
     d = fc.to_dict()
-    assert d["changes"] == ["emission_split: 0,0,0.18,0.41,0.41 -> 0,0,0.33,0.34,0.33"]
+    assert d["changes"] == ["emission: owner 18% -> 33%, validators 41% -> 34%, miners 41% -> 33%"]
     assert (d["alpha_per_day_changed"]["miners"], d["alpha_per_day_changed"]["validators"]) == (2376.0, 2448.0)
     assert any("no more than root's share" in n for n in d["notes"]) and not any("burned" in n for n in d["notes"])
     assert any("counted as burned" in n for n in forecast(m, [("miners_share", .33)]).notes)

@@ -8,14 +8,14 @@
    snapshot .json(.gz) <-+-> model.Metagraph (numpy arrays + Params)  <---- sim/gen.py (synthetic subnets)
                                    |                                          |
                                    v                                          v
-                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/epoch.py, forecast.py, backtest.py
+                  metrics/*  (concentration, validators, weight_copy, miners, params)      sim/epoch.py, forecast.py, backtest.py, btcli.py
                                    |                                          |
                                    v                                          v
                               lint.Report  <----------------------------- pytest plugin / testing.py
                           /        |         \
                    report/text  report/json  report/html (one subnet), report/overview (all of them)
                                    |
-                                  cli.py  (scan, forecast, weights, snapshot, list, survey, sim, replay, backtest, explain, archive)
+                                  cli.py  (scan, forecast, dry-run, weights, snapshot, list, survey, sim, replay, backtest, explain, archive)
 
  tools/crosscheck.py: imports none of the above; recomputes a survey's main figures from the runtime's own calls
  tools/webdemo.py: snapshots -> docs/try/data/, one file per subnet; docs/try/yuma.js repeats sim/epoch.py for the settings that page has
@@ -31,6 +31,10 @@ keys are `twox128(pallet) ++ twox128(item) ++ key`, built by hand (a pure-python
 the Substrate `System.Account` prefix in the tests). Values are decoded with a few SCALE helpers. The only dependency is
 numpy, the package installs on a bare Python 3.9 box, and the tool can never sign or spend anything because it has no key
 material and issues no extrinsics.
+
+**The official tools stay outside.** `btcli.py` reads an owner's command line itself, so the SDK need not be installed; `tests/sdk` compares it with the SDK's
+own functions, on every push and once a week. `dryrun.py` is the one part that imports the SDK, and only to hold it back: it replaces `Executor`, through which
+the SDK sends everything, and refuses `author_*` requests in `RpcSession`, through which every request to a node goes. If either is not where version 11 has it, nothing is run.
 
 **One consistent block.** All reads for a scan are pinned to the same finalized block hash, so a metagraph is a coherent
 snapshot even while the chain moves. `--block N` pins an earlier one; if the node has discarded that state, it is read from
@@ -126,6 +130,9 @@ Changes made by the network's root account leave no such record and are not foun
 
 Subnet ids come from the keys of `NetworksAdded`. Weights of every permitted validator are fetched in one pass;
 nothing else on a subnet is touched.
+
+Whether the chain takes an owner's change now (`btcli.py`): `LastRateLimitedBlock` for the subnet and setting, `OwnerHyperparamRateLimit` (epochs) or
+`SubnetEmissionWeightsRateLimit` (blocks), `AdminFreezeWindow`, `LastEpochBlock`, `PendingEpochAt`.
 
 ## Epoch model
 

@@ -9,9 +9,9 @@ import os
 import sys
 from typing import List, Optional
 
-from . import __version__, ans104, archive
+from . import __version__, ans104, archive, btcli
 from .backtest import backtest, render_backtest
-from .chain import Client, RpcError, UnknownSubnet, fetch_metagraph
+from .chain import Client, RpcError, UnknownSubnet, fetch_metagraph, pinned
 from .findings import RULES, SEVERITIES
 from .forecast import dump_weights, find_uid, forecast, load_weights, parse_setting, render_forecast
 from .lint import lint, load_baseline
@@ -175,6 +175,15 @@ def cmd_sim(args) -> int:
 def cmd_forecast(args) -> int:
     _writable(args.out)
     settings = [parse_setting(s) for s in args.set or []]
+    order = btcli.parse(args.command) if args.command else None
+    if order:
+        if settings:
+            raise ValueError("--set and a btcli command: give one of them")
+        if args.netuid not in (None, order.netuid):
+            raise ValueError("--netuid %d and a btcli command for subnet %d" % (args.netuid, order.netuid))
+        args.netuid = order.netuid
+        if order.network and args.network == "finney":
+            args.network = order.network
     weights = load_weights(args.weights) if args.weights else None
     if args.min_vtrust is not None and args.uid is None:
         raise ValueError("--min-vtrust needs --uid")
@@ -189,12 +198,70 @@ def cmd_forecast(args) -> int:
     if args.min_vtrust is not None and dict(settings).get("consensus_mode", m.params.consensus_mode) == "null":
         raise ValueError("--min-vtrust: under Null consensus nobody has validator trust")
     uid = find_uid(m, args.uid) if args.uid is not None else None
+    if order:
+        settings = order.settings(m)
     fc = forecast(m, settings, uid, weights, args.epochs, args.mechanism, current)
+    if order:
+        fc.commands = [order.text]
+        if args.snapshot:
+            fc.notes.append("a snapshot does not record when the owner last changed a setting, so whether the chain would take this now is not checked")
+        else:
+            c, at, _ = pinned(_client(args), m.block)
+            fc.acceptance = btcli.acceptance(m, order.limit, btcli.limits(c, m.netuid, order.limit, at))
     _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
     if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
         print("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust), file=sys.stderr)
         return 2
     return 0
+
+
+def cmd_dry_run(args) -> int:
+    from . import dryrun
+
+    if not args.target:
+        raise ValueError("say what to run: subnetlint dry-run validator.py [its options]")
+    target, rest = args.target[0], args.target[1:]
+    if not args.module and not os.path.isfile(target):
+        raise ValueError("there is no file %s" % target)
+    _writable(args.out)
+    current = load_weights(args.current) if args.current else None
+    given = load_snapshot(args.snapshot) if args.snapshot else None
+
+    def report(w: dryrun.Sent) -> int:
+        m = given or fetch_metagraph(w.netuid, client=_client(args))
+        if m.netuid != w.netuid:
+            raise ValueError("the code sets weights on subnet %d, the snapshot is of subnet %d" % (w.netuid, m.netuid))
+        if args.uid is None and w.hotkey is None:
+            raise ValueError("the wallet does not say which hotkey sets these weights: give --uid")
+        uid = find_uid(m, args.uid if args.uid is not None else w.hotkey)
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump({"uids": list(w.weights), "weights": list(w.weights.values())}, fh)
+            _say("wrote the weights to %s" % args.out)
+        fc = forecast(m, [], uid, w.weights, args.epochs, w.mechanism if m.mechanisms else None, current)
+        if w.version_key < (m.params.weights_version or 0):
+            fc.notes.append("this code sends version_key %d, so the chain would reject its weights" % w.version_key)
+        sys.stdout.write("\n%s set weights for %d uids. Nothing was sent.\n\n" % (target, len(w.weights)) + render_forecast(fc))
+        if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
+            _say("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust))
+            return 2
+        return 0
+
+    def weights(w: dryrun.Sent) -> None:
+        try:
+            code = report(w)
+        except (RpcError, CannotSimulate, ValueError, OSError) as ex:
+            print("error: %s" % ex, file=sys.stderr)
+            code = 3 if isinstance(ex, RpcError) else 1
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)              # validators run for ever, and this may be a thread of the SDK
+
+    try:
+        dryrun.run(target, rest, args.module, weights, lambda op: _say("%s was not sent" % op))
+    except dryrun.NotSent as ex:
+        raise ValueError(str(ex)) from None
+    raise ValueError("%s ended without setting weights" % target)
 
 
 def cmd_weights(args) -> int:
@@ -321,7 +388,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("forecast", parents=[net, past], help="compute the next epoch, optionally with other weights or settings",
                        description="Compute what the next epoch pays from the subnet's current state. With --weights or --set, "
-                                   "compute it again with that change and show the difference. Nothing is sent to the chain.")
+                                   "compute it again with that change and show the difference. Nothing is sent to the chain. "
+                                   "Or put `subnetlint forecast` in front of the btcli command that would make the change: "
+                                   "subnetlint forecast btcli hparams set --netuid 27 --name yuma3_enabled --value true")
     s.add_argument("--netuid", type=_netuid)
     s.add_argument("--snapshot", help="use a recorded snapshot (0.3.0 or later) instead of the chain")
     s.add_argument("--current", metavar="FILE", help="what your current code would set now; --weights are compared with that")
@@ -333,7 +402,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--min-vtrust", type=_trust, help="exit with status 2 if --uid ends below this validator trust")
     s.add_argument("--format", choices=["text", "json"], default="text")
     s.add_argument("-o", "--out")
-    s.set_defaults(fn=cmd_forecast)
+    s.set_defaults(fn=cmd_forecast, command=None)
+
+    s = sub.add_parser("dry-run", parents=[net], help="run your validator as it is and forecast the weights it sets, without sending them",
+                       description="Run validator code written for the Bittensor SDK 11, unchanged, until it sets weights for the first time. "
+                                   "They are not sent: you see what they would do to its trust and dividends on the subnet as it is now. "
+                                   "Options for subnetlint go before the file, what follows the file is passed on to it.")
+    s.add_argument("--uid", help="validator uid or hotkey (default: the hotkey of the wallet the code uses)")
+    s.add_argument("--current", metavar="FILE", help="what your current code would set now; the new weights are compared with that")
+    s.add_argument("--snapshot", help="use a recorded snapshot instead of the chain")
+    s.add_argument("--epochs", type=int, default=1, help="look this many epochs ahead (default 1)")
+    s.add_argument("--min-vtrust", type=_trust, help="exit with status 2 if the validator ends below this trust")
+    s.add_argument("-o", "--out", metavar="FILE", help="also write the weights to this file, in the form --current reads")
+    s.add_argument("-m", "--module", action="store_true", help="what follows is a module, as in python -m")
+    s.add_argument("target", nargs=argparse.REMAINDER, metavar="validator.py ...", help="the program to run, and its own options")
+    s.set_defaults(fn=cmd_dry_run)
 
     s = sub.add_parser("weights", parents=[net, past], help="print a validator's weights on chain, in the form forecast reads")
     s.add_argument("--netuid", type=_netuid)
@@ -366,7 +449,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     # One Arweave id in 64 starts with "-". The space keeps argparse from taking it for an option.
     argv = [" " + a if a[:1] == "-" and archive.TXID.match(a) else a for a in (sys.argv[1:] if argv is None else argv)]
-    args = build_parser().parse_args(argv)
+    order = next((i for i, a in enumerate(argv) if a == "btcli" or a.startswith("btcli ")), None) if argv[:1] == ["forecast"] else None
+    args = build_parser().parse_args(argv[:order])      # what follows btcli is btcli's
+    if order is not None:
+        args.command = argv[order:]
     try:
         return args.fn(args)
     except KeyboardInterrupt:

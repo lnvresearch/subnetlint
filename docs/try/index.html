@@ -151,6 +151,11 @@
   <div class="cmd"><code id="cmdscan"></code><button type="button" data-copy="cmdscan">Copy</button></div>
   <p class="cmdlabel" id="cmdlabel"></p>
   <div class="cmd"><code id="cmdforecast"></code><button type="button" data-copy="cmdforecast">Copy</button></div>
+  <div id="owner" hidden>
+    <p class="cmdlabel">Making the change, if you own the subnet, with Bittensor's own tool</p>
+    <div class="cmd"><code id="cmdowner"></code><button type="button" data-copy="cmdowner">Copy</button></div>
+  </div>
+  <p class="hint" id="noowner" hidden>There is no <code>btcli</code> line for this miners' share here: the subnet gives part of its emission to other subnets, and these data do not say to which.</p>
   <p class="hint">Leave out <code>--block</code> to see the subnet as it is now. The same tool runs
     <a href="https://github.com/lnvresearch/subnetlint#in-ci">as a GitHub Action</a> that fails when something gets worse,
     <a href="https://github.com/lnvresearch/subnetlint#in-your-tests-pytest">as a pytest plugin</a> for scoring code, and gives JSON.</p>

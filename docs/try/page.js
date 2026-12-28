@@ -90,6 +90,21 @@ var subnetlintIndex, subnetlintData;
     if (state.kappa !== null && rule() !== "null") out.push("kappa at " + Math.round(100 * state.kappa) + "% instead of " + Math.round(100 * now.params.kappa / Yuma.U16) + "%");
     return out.length ? "With " + out.join(", and ") + ":" : "";
   }
+  function ownerCommands(set) {                      // btcli lines that make the change; command_for in src/subnetlint/btcli.py
+    var at = " --netuid " + now.netuid, parts, big;
+    return set.map(function (c) {
+      if (c[0] === "yuma3") return "btcli hparams set" + at + " --name yuma3_enabled --value " + c[1];
+      if (c[0] === "consensus_mode") return "btcli hparams set" + at + " --name epoch_consensus --value Yuma";
+      if (c[0] !== "miners_share") return "";                                            // kappa: only the network's root account
+      parts = Yuma.withMinersShare(now.emission_split, c[1]);
+      if (Math.abs(total(parts) - 1) > 1e-6) return "";                                  // the rest goes to other subnets
+      parts = parts.map(function (x) { return Math.round(1e6 * x); });
+      big = parts.indexOf(Math.max.apply(null, parts));
+      parts[big] += 1e6 - total(parts);
+      return "btcli subnets emission set" + at + ["burn", "recycle", "owner", "validator", "miner"].map(function (n, i) {
+        return parts[i] || i > 1 ? " --" + n + " " + parts[i] / 1e4 + "%" : ""; }).join("");
+    }).filter(Boolean);
+  }
   function votesChange(set) { return set.filter(function (c) { return c[0] !== "miners_share"; }); }
   function run(set, epochs) {
     var o = {}, key;
@@ -515,6 +530,10 @@ var subnetlintIndex, subnetlintData;
     $("cmdscan").textContent = "subnetlint scan" + at;
     $("cmdlabel").textContent = set.length ? "What your change would do" : "What the next payouts bring with its own settings";
     $("cmdforecast").textContent = "subnetlint forecast" + at + set.map(function (c) { return " --set " + c[0] + "=" + c[2]; }).join("") + (state.epochs > 1 ? " --epochs " + state.epochs : "");
+    var own = ownerCommands(set);
+    $("owner").hidden = !own.length;
+    $("noowner").hidden = state.miners === null || own.some(function (x) { return x.indexOf(" emission ") > 0; });
+    $("cmdowner").textContent = own.join("\n");
     toAddress(isNew);
   }
   function soon() {                                  // the control moves at once, the calculation follows at most once per frame
