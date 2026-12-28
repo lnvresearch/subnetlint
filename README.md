@@ -91,9 +91,10 @@ A preview made with `--set` or [in the browser](https://lnvresearch.github.io/su
 except for a split of the emission on a subnet that gives part of it to other subnets.
 
 What it says about the chain's limits was compared with all 114 changes of the miners' share that owners made in half a year ([rows](docs/data/owner-calls-2026-12-28.csv),
-repeat it with `tools/ownertest.py`). The chain took all of them, and the check says yes to all of them. That alone would also be true of a check that always says yes,
-as refused changes leave no trace on chain. But the limits fit: the shortest time between two changes was 365 blocks, with 360 asked for, and none came 1 to 9 blocks before an
-epoch, where the chain is closed. Not checked: whether you hold the owner's key, and whether validators are left enough by a split.
+repeat it with `tools/ownertest.py`). The chain took all of them, and the check says yes to all of them. Refused changes leave no trace on chain, so a check that always
+says yes would pass that as well. We therefore also sent 215 changes to a local node, 28 of them as `btcli` commands: the chain refused 78, and yes or no, the reason and the
+stored value were the same as ours each time ([table](docs/data/owner-on-node-2026-12-28.md)). Writing that test showed three wrong answers in version 0.6.0, which are corrected here
+([which ones](CHANGELOG.md)). Not checked: whether you hold the owner's key, and whether validators are left enough by a split.
 
 **Run your validator without sending its weights.** `dry-run` starts your program unchanged, on the real Bittensor SDK (version 11, or 10.3.0 to 10.5.0), up to the first time it
 sets weights. They are held back, and you see what they would do to the validator's trust and dividends on the subnet as it is now:
@@ -111,6 +112,8 @@ could send for real.
 
 The SDK 10 is newer than version 0.6.0: `pip install git+https://github.com/lnvresearch/subnetlint`. There every way of sending we know, 22 of them, was
 [tried against a real local node](docs/data/nothing-sent-2026-12-28.md) on all six releases, with a key that could send: nothing arrived, and the same calls without a dry run did.
+We also ran the weight-setting code of 8 real subnets through it, unchanged and picked by a rule published beforehand. [It worked on all 8](docs/data/real-subnets.md), 6 on the SDK 10 and
+2 on the SDK 11; on seven of them only that part ran, with made-up scores, not the whole validator.
 In pytest, the fixture `sent_weights` does the same inside a test, [see below](#in-your-tests-pytest).
 
 ## How far to trust it

@@ -12,6 +12,8 @@
   btcli line for liquid alpha comes before the ones that need it.
 * **Corrected: the block named after an epoch the owner asked for.** Once it has run, the count to the next one starts again, and changes are open. If the regular epoch was due
   fewer than ten blocks after it, `forecast btcli ...` named a block up to nine too late.
+* **Asked of a real node:** 215 owner's changes sent to a local node, most of them one per block across the freeze and the end of both pauses. Our yes or no, the reason and the stored value were the same in
+  all 215 ([table, and what was wrong before](docs/data/owner-on-node-2026-12-28.md)).
 * `dry-run` names the program it does not start, and no longer stops when Python asks `file` about its own program (`platform.architecture()`).
 
 ## 0.6.0 (2026-12-28)
