@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-28)
 
 * **`subnetlint forecast btcli ...`: the owner's own command, previewed.** Put `subnetlint forecast` in front of a `btcli hparams set` or `btcli subnets emission`
   line. Names, units and the rescaling of the emission parts are btcli's, and the output says whether the chain would take the change now or from which block
@@ -12,7 +12,6 @@
 * **[A forecast ledger](https://lnvresearch.github.io/subnetlint/ledger/).** The daily refresh now commits, for every subnet, what each miner and validator would get if
   the owner changed the miners' share or switched Yuma3, liquid alpha or Null consensus. When an owner does, the forecast that was committed before is
   compared with the 1st, 2nd and 20th payout, beside a simple guess. Misses stay ([rules](docs/ARCHITECTURE.md#the-forecast-ledger)).
-
 * **Compared with the chain's own code** on the 16 cases of a changed epoch that Dryfork publishes: 12 are the same for every uid, one is off by one step, and three
   differ by up to 0.07 percentage points because votes were opened in the block of the epoch ([table](docs/FINDINGS.md#changes-that-nobody-made-against-the-chains-own-code)).
 * The page opens with a switch to Yuma3 on a subnet of today, installs with `pip install subnetlint`, and no longer ranks subnets by score in its list.

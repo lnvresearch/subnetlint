@@ -66,8 +66,6 @@ those scores and not that they pay nothing, which is good to know before you reg
 
 ## With the official tools
 
-Newer than 0.5.0 on PyPI. Until the next release: `pip install git+https://github.com/lnvresearch/subnetlint`
-
 **Put `subnetlint forecast` in front of your `btcli` command.** It reads the line as `btcli` does, with the same names, units and rescaling, shows
 who would earn more or less, and says whether the chain would take the change now. Nothing is signed or sent.
 
@@ -145,7 +143,7 @@ A scan takes a few seconds, longer when the public node is busy.
 
 ```
 $ subnetlint scan --netuid 1 --block 9785384
-subnetlint 0.5.0  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
+subnetlint 0.6.0  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
 health score 47/100  grade D   high 2  medium 5  low 2  info 1
 
 FINDINGS
