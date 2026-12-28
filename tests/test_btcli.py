@@ -114,6 +114,31 @@ def test_the_freeze_before_an_epoch(m):
     assert btcli.acceptance(m, 21, LIM)["from_block"] == 100_108
 
 
+def test_alpha_values_need_liquid_alpha_first(m):
+    line = "btcli hparams set --netuid 5 --name alpha_low --value 0.6"
+    m.params.liquid_alpha, m.params.yuma3 = False, True
+    with pytest.raises(ValueError, match="only while liquid alpha is on"):
+        settings(m, line)
+    assert forecast(m, [("alpha_low", 40000)]).commands == []
+    both = forecast(m, [("alpha_low", 40000), ("liquid_alpha", True)]).commands
+    assert "liquid_alpha_enabled" in both[0] and "alpha_low" in both[1]
+    m.params.liquid_alpha = True
+    assert settings(m, line) == [("alpha_low", 39321)]
+
+
+@pytest.mark.parametrize("mechanism", [0, 3])
+def test_no_switch_of_the_consensus_while_weights_are_hidden(m, mechanism):
+    m.params.tempo, m.last_epoch = 360, m.block - 50
+    st = build_storage(m, [bytes([i]) * 32 for i in range(m.n)])
+    null, yuma = (btcli.parse(["btcli hparams set --netuid %d --name epoch_consensus --value %s" % (m.netuid, x)]) for x in ("Null", "Yuma"))
+    m.params.consensus_mode = "yuma"
+    assert btcli.ask(FakeClient(st, m.block), m, null, "0xabc")["now"]
+    st[C.netuid_key("TimelockedWeightCommits", m.netuid + 4096 * mechanism) + b"12345678" + struct.pack("<Q", 7)] = b"\x00"
+    got = btcli.ask(FakeClient(st, m.block), m, null, "0xabc")
+    assert (got["now"], got["from_block"]) == (False, None) and "wait to be revealed" in btcli.describe(got)
+    assert btcli.ask(FakeClient(st, m.block), m, yuma, "0xabc")["now"]                      # no switch, nothing to refuse
+
+
 def test_limits_are_read_from_the_chain(m, monkeypatch, capsys):
     pubs = [bytes([i]) * 32 for i in range(m.n)]
     st = build_storage(m, pubs)

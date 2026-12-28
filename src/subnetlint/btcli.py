@@ -13,7 +13,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .chain import Client, dec_int, prefix, u16
+from .chain import MECHANISM_STRIDE, Client, dec_int, netuid_key, prefix, u16
 from .model import Metagraph
 from .sim.epoch import U16
 
@@ -46,6 +46,9 @@ class Command:
     def settings(self, m: Metagraph) -> List[Tuple[str, Any]]:
         if self.kind == "hparams":
             ours, unit, _ = NAMES[self.name]
+            if ours in ("alpha_low", "alpha_high") and m.params.liquid_alpha is False:
+                raise ValueError("%s: the chain takes it only while liquid alpha is on, so liquid_alpha_enabled has to be set first. "
+                                 "To see both together: --set liquid_alpha=true --set %s=%s" % (self.name, ours, self.value))
             return [(ours, _raw(self.name, unit, self.value, m))]
         now = m.emission_split
         if now is None:
@@ -180,8 +183,23 @@ def limits(client: Client, netuid: int, limit: int, at: str) -> Dict[str, int]:
     return read_limits(client.query(limit_keys(netuid, limit), at))
 
 
+def hidden_weights(client: Client, netuid: int, at: str) -> bool:
+    """Are there commits of weights that wait to be revealed? As long as there are, the chain does not switch the consensus."""
+    return any(client.call("state_getKeysPaged", ["0x" + netuid_key("TimelockedWeightCommits", netuid + k * MECHANISM_STRIDE).hex(), 1, None, at])
+               for k in range(16))                          # the chain looks at all 16 possible mechanisms
+
+
+def ask(client: Client, m: Metagraph, order: Command, at: str) -> Dict[str, Any]:
+    """``acceptance`` for one btcli line, with what the chain says at block hash ``at``."""
+    lim = limits(client, m.netuid, order.limit, at)
+    switch = dict(order.settings(m)).get("consensus_mode")
+    if switch and switch != m.params.consensus_mode:
+        lim["hidden"] = hidden_weights(client, m.netuid, at)
+    return acceptance(m, order.limit, lim)
+
+
 def acceptance(m: Metagraph, limit: int, lim: Dict[str, int]) -> Dict[str, Any]:
-    """Would the chain take the owner's change in the next block? If not, why, and from which block on."""
+    """Would the chain take the owner's change in the next block? If not, why, and from which block on (None: that cannot be said)."""
     tempo, nxt = m.params.tempo, m.block + 1
     pause = lim["blocks"] if limit == EMISSION else lim["epochs"] * tempo
     first, why = nxt, []
@@ -202,12 +220,17 @@ def acceptance(m: Metagraph, limit: int, lim: Dict[str, int]) -> Dict[str, Any]:
         why.append("the chain takes no owner's changes in the last %d blocks before an epoch" % lim["freeze"])
         while frozen(first):
             first += 1
+    if lim.get("hidden"):
+        why.append("the consensus cannot be switched while committed weights wait to be revealed. With commit-reveal on there are nearly always some")
+        return {"now": False, "from_block": None, "blocks": None, "why": why}
     return {"now": first == nxt, "from_block": first, "blocks": first - m.block, "why": why}
 
 
 def describe(got: Dict[str, Any]) -> str:
     if got["now"]:
         return "chain: no rate limit or freeze stands in the way now. The owner's key has to sign it; nothing was sent"
+    if got["from_block"] is None:
+        return "chain: refuses this now, and from when on it would not cannot be said: %s" % "; ".join(got["why"])
     return "chain: refuses this until block %d, in about %d minutes: %s" % (got["from_block"], max(1, round(got["blocks"] / 5)), "; ".join(got["why"]))
 
 

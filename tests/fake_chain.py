@@ -82,4 +82,6 @@ class FakeClient(C.Client):
         if method == "state_getStorage":
             v = self.storage.get(bytes.fromhex(params[0][2:]))
             return "0x" + v.hex() if v is not None else None
+        if method == "state_getKeysPaged":
+            return ["0x" + k.hex() for k in sorted(self.storage) if k.startswith(bytes.fromhex(params[0][2:]))][:params[1]]
         raise AssertionError(method)

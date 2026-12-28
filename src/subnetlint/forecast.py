@@ -391,7 +391,9 @@ def forecast(m: Metagraph, settings: Sequence[Tuple[str, Any]] = (), uid: Option
     elif (m.params.mechanisms or 1) > 1:
         notes.append("the subnet has %d mechanisms and this snapshot has the data of the first only; record a new one" % m.params.mechanisms)
     split = [("emission_split", then.emission_split)] if any(n in ("miners_share", "emission_split") for n, _ in settings) else []
-    commands = [btcli.command_for(m, n, v) for n, v in split + [(n, v) for n, v in settings if n not in ("miners_share", "emission_split")]]
+    rest = [(n, v) for n, v in settings if n not in ("miners_share", "emission_split") and (then.params.liquid_alpha or n not in ("alpha_low", "alpha_high"))]
+    rest.sort(key=lambda s: s != ("liquid_alpha", True))    # the chain takes alpha_low and alpha_high only after this one
+    commands = [btcli.command_for(m, n, v) for n, v in split + rest]
     if split and commands[0] is None:
         notes.append("the subnet gives part of its emission to other subnets, and which ones is not read here, so there is no btcli line for this split")
     return Forecast(m, next_epoch_block(m) + (epochs - 1) * m.params.tempo, base, run_epochs(cur, epochs) if changes else None,

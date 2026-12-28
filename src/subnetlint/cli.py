@@ -207,7 +207,7 @@ def cmd_forecast(args) -> int:
             fc.notes.append("a snapshot does not record when the owner last changed a setting, so whether the chain would take this now is not checked")
         else:
             c, at, _ = pinned(_client(args), m.block)
-            fc.acceptance = btcli.acceptance(m, order.limit, btcli.limits(c, m.netuid, order.limit, at))
+            fc.acceptance = btcli.ask(c, m, order, at)
     _emit(json.dumps(fc.to_dict(), indent=2) + "\n" if args.format == "json" else render_forecast(fc), args.out)
     if args.min_vtrust is not None and fc.result.validator_trust[uid] < args.min_vtrust:
         print("uid %d: validator trust %.3f is below %.3f" % (uid, fc.result.validator_trust[uid], args.min_vtrust), file=sys.stderr)

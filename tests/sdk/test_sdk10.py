@@ -215,6 +215,11 @@ def test_a_validator_runs_unchanged_until_its_first_weights(tmp_path, line):
     assert json.loads(out.read_text()) == {"uids": [0], "weights": [1.0]}
 
 
+def test_python_may_ask_what_kind_of_program_it_is(tmp_path):
+    r = dry_run(tmp_path, "--uid", "139", extra="import platform; platform._syscmd_file(sys.executable); platform.architecture()")
+    assert r.returncode == 0, r.stderr
+
+
 def test_code_that_sends_past_the_sdk_ends_even_if_it_catches_everything(tmp_path):
     r = dry_run(tmp_path, "--uid", "139", line="bt.Subtensor.sign_and_send_extrinsic(client, type('C', (), {'value': {'call_function': 'set_weights'}})(), None)")
     assert r.returncode == 1 and "as a call of its own" in r.stderr, r.stdout + r.stderr

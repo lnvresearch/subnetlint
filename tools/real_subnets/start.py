@@ -62,7 +62,7 @@ def subnet_6():
     from neurons.validator.version import __spec_version__
 
     async def go():
-        async with bt.AsyncSubtensor(NODE) as client:
+        async with bt.Subtensor(NODE) as client:
             me = Fake(netuid=NETUID, spec_version=__spec_version__, chain_client=client, wallet=wallet(), logger=logging.getLogger("subnet"), last_set_weights_at=0)
             await SetWeights.subtensor_set_weights(me, np.array(UIDS), np.array(SCORES))
     asyncio.run(go())

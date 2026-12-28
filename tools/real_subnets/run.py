@@ -52,6 +52,14 @@ def main(a):
     from subnetlint.model import load_snapshot
     m = load_snapshot(snap)
     uid = max((u for u in range(m.n) if m.validator_permit[u]), key=lambda u: m.stake[u])
+    ask = urllib.request.Request("http://127.0.0.1:9944", b'{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}', {"Content-Type": "application/json"})
+    for _ in range(120):                                    # until the node makes blocks
+        try:
+            if int(json.load(urllib.request.urlopen(ask, timeout=5))["result"]["number"], 16) > 3:
+                break
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        time.sleep(1)
     relay = subprocess.Popen([sys.executable, os.path.join(HERE, os.pardir, "nothing_sent.py"), "ws://127.0.0.1:9944", "--relay", log])
     time.sleep(2)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB", "ACTIONS", "RUNNER", "INPUT"))}

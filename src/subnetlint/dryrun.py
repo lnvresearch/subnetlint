@@ -283,6 +283,8 @@ def _no_way_around(other_ways: Tuple[str, ...]) -> None:
     def hook(event: str, args: tuple) -> None:
         if event in ("subprocess.Popen", "os.exec", "os.posix_spawn"):
             words = args[1] if isinstance(args[1], (list, tuple)) else [args[1]]
+            if words[:2] == ["file", "-b"]:                 # Python's own platform.architecture() asks this about the Python program
+                return
             words = [args[0], *words]
         elif event == "os.system":
             words = [args[0]]

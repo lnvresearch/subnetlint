@@ -1,0 +1,52 @@
+# The owner's commands, sent to a node that runs only inside this job, with a key made there. Does the chain answer what
+# `subnetlint forecast btcli ...` says, yes and no? See tools/owner_on_node.py.
+name: owner-on-node
+on:
+  push:
+    paths: ["src/subnetlint/btcli.py", "tools/owner_on_node.py", ".github/workflows/owner-on-node.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: docker run -d --name node -p 127.0.0.1:9944:9944 ghcr.io/raofoundation/subtensor-localnet:v603
+      - run: pip install -e . "bittensor==10.5.0" "async-substrate-interface==2.2.1"
+      - name: btcli, in an environment of its own
+        run: python -m venv "$RUNNER_TEMP/sdk11" && "$RUNNER_TEMP/sdk11/bin/pip" install -q "bittensor==11.3.18"
+      - name: Wait for blocks
+        run: |
+          for i in $(seq 90); do
+            n=$(curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}' http://127.0.0.1:9944 \
+              | python -c 'import json,sys; print(int(json.load(sys.stdin)["result"]["number"], 16))' 2>/dev/null || echo 0)
+            [ "$n" -gt 3 ] && { echo "block $n"; exit 0; }
+            sleep 2
+          done
+          docker logs node 2>&1 | tail -50; exit 1
+      - name: The owner's commands, on the chain and in our words
+        run: |
+          set -o pipefail
+          python tools/owner_on_node.py http://127.0.0.1:9944 --btcli "$RUNNER_TEMP/sdk11/bin/btcli" --out owner-on-node.csv 2>&1 | tee output.txt
+      - name: The end of the output, readable without signing in
+        if: always()
+        run: |
+          python - <<'P'
+          import re
+          t = re.sub(r"\x1b\[[0-9;]*m", "", open("output.txt").read())
+          lines = [x for x in t.split("\n") if "block by block" not in x or x.startswith("FAIL")]
+          t = "\n".join(x[:420] for x in lines)
+          for part in [t[-24000:][i:i + 3800] for i in range(0, len(t[-24000:]), 3800)][:9]:
+              print("::notice::" + part.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          P
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: owner-on-node
+          path: owner-on-node.csv
