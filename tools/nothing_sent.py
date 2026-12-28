@@ -204,7 +204,9 @@ class Setup:
         self.netuid = (set(self.c.get_all_subnets_netuid()) - before).pop()
         self.sudo("sudo_set_weights_set_rate_limit", {"netuid": self.netuid, "weights_set_rate_limit": 0})
         self.sudo("sudo_set_stake_threshold", {"min_stake": 0})
-        self.sudo("sudo_set_weights_version_key", {"netuid": self.netuid, "weights_version_key": 0})
+        key = int(self.c.substrate.query("SubtensorModule", "WeightsVersionKey", [self.netuid]).value or 0)
+        if key:
+            raise SystemExit("setup: a new subnet asks for version key %d, 0 was expected" % key)
 
     def send(self, key, module, function, params):
         call = self.c.substrate.compose_call(module, function, params)
@@ -215,10 +217,13 @@ class Setup:
 
     def sudo(self, function, params):
         call = self.c.substrate.compose_call("AdminUtils", function, params)
-        r = self.send(self.root, "Sudo", "sudo", {"call": call})
-        bad = [e for e in r.triggered_events if "Sudid" in str(e) and "Err" in str(e)]
-        if bad:
-            raise SystemExit("setup: %s: %s" % (function, bad))
+        for _ in range(20):                                 # settings are closed for some blocks before an epoch
+            r = self.send(self.root, "Sudo", "sudo", {"call": call})
+            bad = [e for e in r.triggered_events if "Sudid" in str(e) and "Err" in str(e)]
+            if not bad:
+                return
+            time.sleep(1)
+        raise SystemExit("setup: %s: %s" % (function, bad))
 
     def nonces(self):
         return [int(self.c.substrate.query("System", "Account", [k]).value["nonce"]) for k in self.keys]
