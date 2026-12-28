@@ -1,0 +1,38 @@
+# The package as PyPI delivers it, with each SDK, in an environment that holds nothing else of ours.
+name: after-release
+on:
+  push:
+    branches: ["after-release"]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sdk: "bittensor==11.0.2", part: live}
+          - {sdk: "bittensor==11.3.18", part: live}
+          - {sdk: "bittensor==10.5.0 async-substrate-interface==2.2.1", part: live}
+          - {sdk: "bittensor==10.5.0 async-substrate-interface==2.2.1", part: node}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install --no-cache-dir "subnetlint==0.7.0" ${{ matrix.sdk }}
+      - if: matrix.part == 'node'
+        run: |
+          docker run -d --name node -p 127.0.0.1:9944:9944 ghcr.io/raofoundation/subtensor-localnet:v603
+          for i in $(seq 90); do curl -sf -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}' http://127.0.0.1:9944 | grep -q number && break; sleep 2; done
+          sleep 5
+      - name: Check
+        run: |
+          set -o pipefail
+          mkdir "$RUNNER_TEMP/away" && cp tools/after_release.py tools/nothing_sent.py "$RUNNER_TEMP/away" && cd "$RUNNER_TEMP/away"
+          python after_release.py ${{ matrix.part }} 2>&1 | tee "$RUNNER_TEMP/output.txt"
+      - if: always()
+        run: python -c 'import os, re; t = re.sub(r"\x1b\[[0-9;]*m", "", open(os.environ["RUNNER_TEMP"] + "/output.txt").read()); t = "\n".join(x for x in t.split("\n") if "nemonic" not in x)[-3800:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
