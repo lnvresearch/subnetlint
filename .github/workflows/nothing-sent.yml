@@ -40,11 +40,17 @@ jobs:
             sleep 2
           done
           docker logs node 2>&1 | tail -50; exit 1
-      - run: python tools/nothing_sent.py ws://127.0.0.1:9944 --report nothing-sent.md
+      - name: Every way of sending, in a dry run and without
+        run: |
+          set -o pipefail
+          python tools/nothing_sent.py ws://127.0.0.1:9944 --report nothing-sent.md 2>&1 | tee output.txt
+      - name: The end of the output, readable without signing in
+        if: always()
+        run: python -c 'import re; t = re.sub(r"\x1b\[[0-9;]*m", "", open("output.txt").read())[-6000:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
       - if: always()
         run: cat nothing-sent.md >> "$GITHUB_STEP_SUMMARY" || true
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nothing-sent-${{ matrix.sdk }}
           path: nothing-sent.md
