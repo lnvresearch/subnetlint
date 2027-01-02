@@ -158,6 +158,26 @@ def test_an_old_block_comes_from_an_archive_node(monkeypatch):
         C.pinned(_Chain(), -5)
 
 
+def test_a_value_the_node_has_dropped_is_read_from_the_archive(monkeypatch):
+    """A public node gave TaoWeight of an old block from a cache and had dropped the rest: ``backtest`` stopped there."""
+    asked = []
+
+    def post(self, body):
+        method, params = (json.loads(body)[k] for k in ("method", "params"))
+        asked.append((self.url, params[0]))
+        if self.url != C.ENDPOINTS["archive"] and params[0] != "0x01":
+            return b'{"error": {"code": 4003, "message": "Client error: UnknownBlock: State already discarded for 0xold"}}'
+        return b'{"result": "0x05"}'
+
+    monkeypatch.setattr(C.Client, "_post", post)
+    c, near, far = C.Client("finney"), C.ENDPOINTS["finney"], C.ENDPOINTS["archive"]
+    assert [c.one(bytes([k]), "0xold") for k in (1, 2, 3)] == [b"\x05"] * 3
+    assert asked == [(near, "0x01"), (near, "0x02"), (far, "0x02"), (far, "0x03")]      # asked in vain once, not for every value
+    for other in ("test", "http://127.0.0.1:1"):                                       # no such archive for another chain
+        with pytest.raises(C.RpcError, match="discarded"):
+            C.Client(other).one(b"\x02", "0xold")
+
+
 def test_a_node_that_leaves_values_out_is_not_believed():
     c = C.Client("finney")
     c.call = lambda method, params: [{"changes": [["0x01", "0x05"]]}]

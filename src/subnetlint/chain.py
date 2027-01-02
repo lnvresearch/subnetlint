@@ -261,6 +261,8 @@ class Client:
         self.retries = retries
         self.on_wait = on_wait           # told why a call has to wait, so that a user does not stare at nothing
         self._id = 0
+        self._gone: set = set()          # blocks this node has dropped
+        self._archive: Optional["Client"] = None
         self._reached = False            # has this node ever answered? If so, an error is more likely a hiccup than a typo
         self._parts = parts
         self._local = threading.local()  # one kept-alive connection per thread
@@ -298,6 +300,8 @@ class Client:
         return answer.read()
 
     def call(self, method: str, params: Optional[list] = None) -> Any:
+        if params and isinstance(params[-1], str) and params[-1] in self._gone and self._archive:
+            return self._archive.call(method, params)
         last: Optional[Exception] = None
         attempt = 0
         while attempt < self.retries:
@@ -310,6 +314,11 @@ class Client:
                     text = str(out["error"]).lower()
                     if out["error"].get("code") == 429 or "rate limit" in text or "timeout" in text:       # retried below, with backoff
                         raise OSError("the node had no time for the request" if "timeout" in text else "rate limited by the node")
+                    if params and self.network == "finney" and self.url != ENDPOINTS["archive"] and ("unknownblock" in text or "discarded" in text):
+                        # A public node may still give one value of an old block from a cache and have dropped the rest, so ``pinned`` cannot tell.
+                        self._archive = self._archive or archive_of(self)
+                        self._gone.add(params[-1])
+                        return self._archive.call(method, params)
                     raise RpcError("%s: %s" % (method, out["error"]))
                 return out["result"]
             except RpcError:

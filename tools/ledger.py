@@ -315,7 +315,10 @@ def cells(r: Dict[str, Any], k: int) -> str:
     if p is None or "note" in p:
         why = p["note"] if p else r.get("ended") or "not there yet"
         return '<td class="open">%s</td>' % html.escape(why[:1].upper() + why[1:])
-    if r["what"] == "miners_share":
+    if r["what"] == "miners_share" and p["chain"] and not p["forecast"]:
+        # Half of nothing and something is 50%, which would look better than a guess that names the wrong miners.
+        x = "no pay for anybody was forecast<small>simple guess: %s went elsewhere</small><small>chain {:,.0f} alpha a day</small>".format(p["chain"]) % pct(p["misplaced_with_last_scores"])
+    elif r["what"] == "miners_share":
         x = "%s went elsewhere<small>simple guess: %s</small><small>all miners: {:,.0f} alpha a day,<br>chain {:,.0f}</small>".format(p["forecast"], p["chain"]) % (
             pct(p["misplaced"]), pct(p["misplaced_with_last_scores"]))
     else:

@@ -26,6 +26,8 @@ wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-ver
   your weights.
 * `subnetlint scan` turns a subnet into a report with 26 documented rules: severity, uids, reason, remedy. Terminal, JSON,
   HTML. `subnetlint survey --html` does that for the whole network on [one page](https://lnvresearch.github.io/subnetlint/).
+* `subnetlint forecast btcli ...` previews the owner's own command and says whether the chain would take it now. `subnetlint dry-run` runs a
+  validator unchanged, holds its weights back and shows what they would do.
 * A pytest plugin and a GitHub Action put both into a team's normal workflow. A baseline keeps CI green until something
   new breaks.
 * `subnetlint archive` stores snapshots permanently, so that anyone can re-check a finding later.
@@ -43,6 +45,7 @@ wrong ourselves, twice (see [corrections](FINDINGS.md#corrections-to-earlier-ver
   of the first payout was right to 0.01 percentage points on two (subnet 27: largest validator 46.7% before, 78.31% forecast, 78.32% on chain) and wrong on the
   third. All 114 changes of the miners' share were tested as well: at the second payout the total for miners was right in 99 of 108 cases, who gets it in 79.
   Keeping the last scores does as well for the second number (77), and what validators get was right in only a third. [Tables and limits](FINDINGS.md#do-previews-of-a-setting-come-true).
+* **Forecasts are committed before owners act.** A [public ledger](https://lnvresearch.github.io/subnetlint/ledger/) compares them with the chain, misses included.
 * **It changed because of that test.** The first version compared new weights with what others had on chain, and cried wolf on
   most good updates. The test on past epochs showed it, and `--current` is the fix.
 * **The survey is checked by a second program.** `tools/crosscheck.py` uses none of subnetlint's code, reads the chain through the

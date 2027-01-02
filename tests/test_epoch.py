@@ -197,10 +197,21 @@ def test_forecast_expects_regular_voters_to_vote_again():
     assert run_epoch(m).active_stake.sum() == 0                # nobody votes again: what the chain would do
     assert (run_epochs(m, 1).active_stake[v] > 0).all()
     assert (run_epochs(m, 5).active_stake[v] > 0).all()
-    m.params.activity_cutoff = 2 * m.params.tempo + 50
-    m.last_update[v[0]] = m.block - 2 * m.params.tempo         # skipped an epoch already: it is about to fall silent
+    m.params.activity_cutoff = 4 * m.params.tempo + 50
+    m.last_update[v[0]] = m.block - 4 * m.params.tempo         # silent for more than three epochs: it is about to fall silent
     r = run_epochs(m, 1)
     assert r.active_stake[v[0]] == 0 and (r.active_stake[v[1:]] > 0).all()
+
+
+def test_validators_that_vote_every_second_epoch_are_not_taken_for_gone():
+    """Subnet 12 on 30 December 2026: all had voted 1.9 epochs before, and the forecast for the 20th payout was nothing for anybody."""
+    m = synthetic(seed=3)
+    m.params.activity_cutoff = 5000
+    m.last_epoch = m.block - 10
+    v = m.validators()
+    m.last_update[v] = m.block - 693
+    r = run_epochs(m, 20)
+    assert (r.active_stake[v] > 0).all() and r.incentive.sum() > 0.99
 
 
 def test_a_look_ahead_from_the_middle_of_an_epoch_keeps_regular_voters():

@@ -134,18 +134,21 @@ def counted(m: Metagraph, uid: int) -> np.ndarray:
     return row / row.sum() if row.sum() > 0 else row
 
 
-def regular_voters(m: Metagraph) -> np.ndarray:
-    """Uids that voted within one epoch (or one rate limit, if that is longer) before the last epoch, or since."""
+VOTE_AGAIN = 3                  # epochs: who voted within this many is expected to vote again before the activity cutoff
+
+
+def regular_voters(m: Metagraph, epochs: int = 1) -> np.ndarray:
+    """Uids that voted within ``epochs`` epochs (or rate limits, if those are longer) before the last epoch, or since."""
     if not m.last_epoch:
         return np.zeros(m.n, dtype=bool)
-    rhythm = min(max(m.params.tempo, m.params.weights_rate_limit), m.params.activity_cutoff)
+    rhythm = min(epochs * max(m.params.tempo, m.params.weights_rate_limit), m.params.activity_cutoff)
     return m.last_update + rhythm >= m.last_epoch
 
 
 def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = False) -> EpochResult:
     """What the epoch at ``block`` (default: the next one) pays, if nothing else changes on chain first.
 
-    With ``keep_voting``, validators that vote every epoch are assumed to do so again in time, with the same weights.
+    With ``keep_voting``, validators that voted within the last ``VOTE_AGAIN`` epochs are assumed to do so again in time, with the same weights.
     """
     if m.mechanisms:
         return blend([run_epoch(m.mechanism(k), next_epoch_block(m) if block is None else block, keep_voting)
@@ -172,7 +175,7 @@ def run_epoch(m: Metagraph, block: Optional[int] = None, keep_voting: bool = Fal
         stake[owner] = m.stake[owner]
     silent = m.last_update + p.activity_cutoff < block
     if keep_voting:
-        silent &= ~regular_voters(m)
+        silent &= ~regular_voters(m, VOTE_AGAIN)
     stake[~permit | silent] = 0.0
     W[~permit] = 0.0
     W = W / np.where(W.sum(1) > 0, W.sum(1), 1.0)[:, None]
@@ -189,7 +192,7 @@ def step(m: Metagraph) -> Tuple[Metagraph, EpochResult]:
 
     def voted(k: int) -> np.ndarray:            # the others' last vote stays where it is, so they reach the cutoff at some point
         one = m.mechanism(k)
-        return np.where(regular_voters(one), np.minimum(one.last_update + passed, block), one.last_update)
+        return np.where(regular_voters(one, VOTE_AGAIN), np.minimum(one.last_update + passed, block), one.last_update)
 
     mechs = [replace(x, bonds=q.bonds, consensus=q.consensus, last_update=voted(k))
              for k, (x, q) in enumerate(zip(m.mechanisms, r.mechanisms))]

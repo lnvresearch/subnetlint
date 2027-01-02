@@ -51,6 +51,19 @@ On 18 December 2026 the owner had set the miners' part of the emission to zero, 
 those scores and not that they pay nothing, which is good to know before you register.
 (Leave out `--block` to see the subnet as it is now.)
 
+**Judging this?** Where to check each Track 2 criterion:
+
+| Criterion | Look at |
+|---|---|
+| Relevance | [What is wrong with a subnet](#what-is-wrong-with-a-subnet-in-one-command), from live chain data |
+| Utility | [Pick a subnet and change a setting](https://lnvresearch.github.io/subnetlint/try/), nothing to install |
+| Execution | [How far to trust it](#how-far-to-trust-it), and the [ledger](https://lnvresearch.github.io/subnetlint/ledger/) with its misses |
+| Originality | Forecasts [committed before owners act](docs/ARCHITECTURE.md#the-forecast-ledger), then compared with the chain |
+| Developer experience | [Install](#install): one command, one dependency; then [pytest](#in-your-tests-pytest) |
+| Interoperability | [With `btcli` and the SDK](#with-the-official-tools), [CI](#in-ci), [Python](#from-python) |
+
+Pitch and go-to-market: [docs/PITCH.md](docs/PITCH.md).
+
 ## What it is for
 
 | You run a... | Question | Command |
@@ -150,7 +163,7 @@ A scan takes a few seconds, longer when the public node is busy.
 
 ```
 $ subnetlint scan --netuid 1 --block 9785384
-subnetlint 0.7.0  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
+subnetlint 0.7.1  subnet 1 Apex (finney)  block 9785384  256 neurons, 11 validators
 health score 47/100  grade D   high 2  medium 5  low 2  info 1
 
 FINDINGS
@@ -279,12 +292,12 @@ The chain then recorded 0.500 and 5.29%.
   but `kappa`, which only the network's root account can.
   `miners_share=0.41` gives miners that part of the new tokens. What they gain comes out of the burned part first, then the recycled
   part, then validators and owner in proportion; what they lose is counted as burned. Owners mostly give it to validators or keep it, so set
-  all five parts if you know them: `emission_split=0,0,0.18,0.52,0.30` (burned, recycled, owner, validators, miners; the owner can take at most
+  all five parts if you know them: `emission_split=0,0,0.18,0.50,0.32` (burned, recycled, owner, validators, miners; the owner can take at most
   33%, validators 50%). The output then shows alpha a day for each miner.
 * `--epochs N`: bonds build up slowly, so look further ahead to see the full effect on dividends.
 * `--min-vtrust 0.8`: exit with status 2 if your validator would end below that. Useful before deploying scoring code.
 
-Validators that voted within the last epoch are assumed to keep voting. With commit-reveal on, weights that are still hidden
+Validators that voted within the last three epochs are assumed to keep voting. With commit-reveal on, weights that are still hidden
 are not included.
 
 ## In your tests: pytest

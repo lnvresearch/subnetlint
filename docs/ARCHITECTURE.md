@@ -151,8 +151,8 @@ Whether the chain takes an owner's change now (`btcli.py`): `LastRateLimitedBloc
 6. With several mechanisms, do this for each and blend the stored values by emission split, rounding down after every
    addition as the runtime does.
 
-A forecast adds two assumptions. Validators that voted within the last epoch vote again in time; those that already skipped an
-epoch keep ageing towards the activity cutoff. And the weights they vote are the ones they have now or, with `--current`, those
+A forecast adds two assumptions. Validators that voted within the last three epochs vote again in time; those silent for longer
+keep ageing towards the activity cutoff. And the weights they vote are the ones they have now or, with `--current`, those
 weights moved the way your own code's weights moved. The step is the difference between `--current` and what you have on chain.
 For every other validator that voted within the last three epochs we measure how much of that step its row already shows (the
 projection of its distance from your old row onto the step, between 0 and 1), because it may have voted since, and add the rest.

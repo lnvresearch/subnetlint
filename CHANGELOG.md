@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 (2027-01-02)
+
+* **Corrected: validators that vote every second epoch were taken for gone.** A look ahead of more than a few epochs let them fall silent at the activity cutoff. On subnet 12 on
+  30 December that was every validator, and the forecast for the 20th payout was no pay for anybody; the chain paid 4,449 alpha a day. Who voted within the last three epochs is now
+  expected to vote again. At three past blocks 15 validators on 9 subnets were in that position, and 14 of them voted again within 5,000 blocks.
+* **Corrected: `backtest` stopped with "State already discarded"** when the public node gave one value of an old block and had dropped the rest. What it has dropped is now read from
+  the archive node.
+* The ledger page says "no pay for anybody was forecast" where that was the forecast. It had shown "50.0% went elsewhere", which looked better than the simple guess. Still a miss.
+* The README's example of `emission_split` gave validators 52%, more than the chain and this tool allow.
+* The tables in [FINDINGS.md](docs/FINDINGS.md) were made with the old voting rule and were not recomputed. Forecasts and rows already in the ledger stay as they are.
+
 ## 0.7.0 (2026-12-28)
 
 **If you use 0.6.0, update:** `forecast btcli ...` gave three wrong answers there, the first two entries below.

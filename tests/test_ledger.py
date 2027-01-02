@@ -227,3 +227,10 @@ def test_changes_are_read_as_dryfork_writes_them():
     u = int(m.weights.any(axis=1).nonzero()[0][0])
     quiet = d.changed(m, "--silence %d" % u)[0]
     assert not quiet.weights[u].any() and m.weights[u].any() and quiet.last_update[u] == 0
+
+
+def test_a_forecast_of_no_pay_is_not_shown_as_half_right():
+    """Half of nothing and something is 50%, which looked better than a simple guess that was 96% wrong."""
+    p = {"block": 9, "forecast": 0.0, "chain": 4448.88, "misplaced": 0.5, "misplaced_with_last_scores": 0.96106, "right": False}
+    text = ledger.cells({"what": "miners_share", "payouts": {"20": p}}, 20)
+    assert "Miss:" in text and "no pay for anybody was forecast" in text and "96.1% went elsewhere" in text and "4,449" in text and "50.0%" not in text

@@ -139,9 +139,9 @@ var Yuma = (function () {
              bonds: cells(now, n, function (x) { return Math.floor(x * U16 + 1e-6); }) };
   }
 
-  /* Rows that voted within one epoch (or one rate limit, if that is longer) before the last epoch, or since. */
+  /* Rows that voted within three epochs (or rate limits, if those are longer) before the last epoch, or since. */
   function regularVoters(s, m) {
-    var p = s.params, rhythm = Math.min(Math.max(p.tempo, p.weights_rate_limit), p.activity_cutoff);
+    var p = s.params, rhythm = Math.min(3 * Math.max(p.tempo, p.weights_rate_limit), p.activity_cutoff);
     return m.lastUpdate.map(function (b) { return s.lastEpoch ? b + rhythm >= s.lastEpoch : false; });
   }
 

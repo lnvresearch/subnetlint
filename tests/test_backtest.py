@@ -230,5 +230,5 @@ def test_silence_is_measured_when_the_state_was_read():
     m.last_epoch, m.last_update[:] = m.block, m.block - 20
     m.last_update[slow] = m.block - int(1.5 * m.params.tempo)
     later, _ = step(step(m)[0])
-    assert (move_market(later, uid, new)[0].weights[slow] == m.weights[slow]).all()
-    assert (move_market(later, uid, new, known_at=m.block)[0].weights[slow] != m.weights[slow]).any()
+    for known_at in (None, m.block):
+        assert (move_market(later, uid, new, known_at=known_at)[0].weights[slow] != m.weights[slow]).any()
