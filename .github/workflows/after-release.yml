@@ -1,0 +1,38 @@
+# The package as PyPI delivers it, alone in a fresh environment: the two corrections of 0.7.1 on the live chain.
+name: after-release-071
+on:
+  push:
+    branches: ["after-release-071"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        command:
+          - forecast --netuid 12 --block 9833603 --epochs 20
+          - backtest --netuid 91
+          - backtest --netuid 64
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install --no-cache-dir "subnetlint==0.7.1"
+      - name: Run it
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP" && subnetlint --version | tee output.txt
+          subnetlint ${{ matrix.command }} 2>&1 | tee -a output.txt
+      - if: always()
+        run: python -c 'import os, re; t = re.sub(r"\x1b\[[0-9;]*m", "", open(os.environ["RUNNER_TEMP"] + "/output.txt").read()); t = t if len(t) < 3900 else t[:2400] + "\n...\n" + t[-1400:]; print("::notice::" + t.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))'
+  count:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[test,arweave]"
+      - run: echo "::notice::$(pytest --collect-only -q | tail -1)"
